@@ -94,9 +94,6 @@
         },
         "width": {
           "type": ["null", "integer"]
-        },
-        "product_id": {
-          "type": ["null", "integer"]
         }
       },
       "type": ["null", "object"]
@@ -141,9 +138,6 @@
             "type": ["null", "string"]
           },
           "width": {
-            "type": ["null", "integer"]
-          },
-          "product_id": {
             "type": ["null", "integer"]
           }
         },
@@ -261,9 +255,6 @@
           },
           "option3": {
             "type": ["null", "string"]
-          },
-          "product_id": {
-            "type": ["null", "integer"]
           }
         },
         "type": ["null", "object"]
@@ -276,16 +267,6 @@
       "type": ["null", "integer"]
     },
     "shop_url": {
-      "type": ["null", "string"]
-    },
-    "deleted_at": {
-      "type": ["null", "string"],
-      "format": "date-time"
-    },
-    "deleted_message": {
-      "type": ["null", "string"]
-    },
-    "deleted_description": {
       "type": ["null", "string"]
     }
   }

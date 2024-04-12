@@ -1,14 +1,5 @@
 {
-  "$schema": "https://json-schema.org/draft-07/schema#",
-  "title": "Ticket Forms",
-  "type": ["null", "object"],
   "properties": {
-    "agent_conditions": {
-      "type": ["null", "array"]
-    },
-    "end_user_conditions": {
-      "type": ["null", "array"]
-    },
     "created_at": {
       "type": ["null", "string"],
       "format": "date-time"
@@ -62,5 +53,6 @@
         "type": ["null", "integer"]
       }
     }
-  }
+  },
+  "type": ["null", "object"]
 }

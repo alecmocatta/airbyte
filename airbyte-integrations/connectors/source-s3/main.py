@@ -3,7 +3,11 @@
 #
 
 
-from source_s3.run import run
+import sys
+
+from airbyte_cdk.entrypoint import launch
+from source_s3 import SourceS3
 
 if __name__ == "__main__":
-    run()
+    source = SourceS3()
+    launch(source, sys.argv[1:])

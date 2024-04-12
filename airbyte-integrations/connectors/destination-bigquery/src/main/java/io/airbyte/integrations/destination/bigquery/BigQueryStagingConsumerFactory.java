@@ -4,102 +4,146 @@
 
 package io.airbyte.integrations.destination.bigquery;
 
-import static io.airbyte.cdk.integrations.base.JavaBaseConstants.DEFAULT_AIRBYTE_INTERNAL_NAMESPACE;
+import static io.airbyte.integrations.base.JavaBaseConstants.AIRBYTE_NAMESPACE_SCHEMA;
+import static io.airbyte.integrations.destination.bigquery.BigQueryRecordConsumer.OVERWRITE_TABLE_SUFFIX;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.google.cloud.bigquery.TableDefinition;
 import com.google.common.base.Functions;
 import com.google.common.base.Preconditions;
-import io.airbyte.cdk.integrations.base.SerializedAirbyteMessageConsumer;
-import io.airbyte.cdk.integrations.destination.buffered_stream_consumer.BufferedStreamConsumer;
-import io.airbyte.cdk.integrations.destination.buffered_stream_consumer.OnCloseFunction;
-import io.airbyte.cdk.integrations.destination.buffered_stream_consumer.OnStartFunction;
-import io.airbyte.cdk.integrations.destination_async.AsyncStreamConsumer;
-import io.airbyte.cdk.integrations.destination_async.buffers.BufferManager;
-import io.airbyte.integrations.base.destination.typing_deduping.ParsedCatalog;
-import io.airbyte.integrations.base.destination.typing_deduping.StreamConfig;
-import io.airbyte.integrations.base.destination.typing_deduping.TyperDeduper;
+import io.airbyte.commons.json.Jsons;
+import io.airbyte.integrations.base.AirbyteMessageConsumer;
+import io.airbyte.integrations.base.TypingAndDedupingFlag;
+import io.airbyte.integrations.base.destination.typing_deduping.CatalogParser.ParsedCatalog;
+import io.airbyte.integrations.base.destination.typing_deduping.CatalogParser.StreamConfig;
+import io.airbyte.integrations.base.destination.typing_deduping.SqlGenerator;
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter;
+import io.airbyte.integrations.destination.bigquery.typing_deduping.BigQueryDestinationHandler;
+import io.airbyte.integrations.destination.bigquery.typing_deduping.BigQuerySqlGenerator;
+import io.airbyte.integrations.destination.buffered_stream_consumer.BufferedStreamConsumer;
+import io.airbyte.integrations.destination.buffered_stream_consumer.OnCloseFunction;
+import io.airbyte.integrations.destination.buffered_stream_consumer.OnStartFunction;
+import io.airbyte.integrations.destination.record_buffer.BufferCreateFunction;
+import io.airbyte.integrations.destination.record_buffer.FlushBufferFunction;
+import io.airbyte.integrations.destination.record_buffer.SerializedBufferingStrategy;
 import io.airbyte.protocol.models.v0.AirbyteMessage;
 import io.airbyte.protocol.models.v0.AirbyteStream;
+import io.airbyte.protocol.models.v0.AirbyteStreamNameNamespacePair;
 import io.airbyte.protocol.models.v0.ConfiguredAirbyteCatalog;
 import io.airbyte.protocol.models.v0.DestinationSyncMode;
-import io.airbyte.protocol.models.v0.StreamDescriptor;
+import java.math.BigInteger;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import org.apache.commons.io.FileUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
  * This class mimics the same functionality as
- * {@link io.airbyte.cdk.integrations.destination.staging.StagingConsumerFactory} which likely
- * should be placed into a commons package to be utilized across all ConsumerFactories
+ * {@link io.airbyte.integrations.destination.staging.StagingConsumerFactory} which likely should be
+ * placed into a commons package to be utilized across all ConsumerFactories
  */
 public class BigQueryStagingConsumerFactory {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(BigQueryStagingConsumerFactory.class);
 
-  public SerializedAirbyteMessageConsumer createAsync(
-                                                      final JsonNode config,
-                                                      final ConfiguredAirbyteCatalog catalog,
-                                                      final Consumer<AirbyteMessage> outputRecordCollector,
-                                                      final BigQueryStagingOperations bigQueryGcsOperations,
-                                                      final Function<JsonNode, BigQueryRecordFormatter> recordFormatterCreator,
-                                                      final Function<String, String> tmpTableNameTransformer,
-                                                      final TyperDeduper typerDeduper,
-                                                      final ParsedCatalog parsedCatalog,
-                                                      final String defaultNamespace) {
-    final Map<StreamDescriptor, BigQueryWriteConfig> writeConfigsByDescriptor = createWriteConfigs(
+  public AirbyteMessageConsumer create(final JsonNode config,
+                                       final ConfiguredAirbyteCatalog catalog,
+                                       final Consumer<AirbyteMessage> outputRecordCollector,
+                                       final BigQueryStagingOperations bigQueryGcsOperations,
+                                       final BufferCreateFunction onCreateBuffer,
+                                       final Function<JsonNode, BigQueryRecordFormatter> recordFormatterCreator,
+                                       final Function<String, String> tmpTableNameTransformer,
+                                       final Function<String, String> targetTableNameTransformer,
+                                       final BigQuerySqlGenerator sqlGenerator,
+                                       final BigQueryDestinationHandler destinationHandler,
+                                       final ParsedCatalog parsedCatalog,
+                                       final String defaultNamespace)
+      throws InterruptedException {
+    boolean use1s1t = TypingAndDedupingFlag.isDestinationV2();
+    final Map<AirbyteStreamNameNamespacePair, BigQueryWriteConfig> writeConfigs = createWriteConfigs(
         config,
         catalog,
         parsedCatalog,
         recordFormatterCreator,
-        tmpTableNameTransformer);
+        tmpTableNameTransformer,
+        targetTableNameTransformer);
 
-    final var flusher = new BigQueryAsyncFlush(writeConfigsByDescriptor, bigQueryGcsOperations, catalog);
-    return new AsyncStreamConsumer(
+    final var overwriteStreamsWithTmpTable = createFinalTables(use1s1t, parsedCatalog, destinationHandler, sqlGenerator);
+    ThrowingConsumer<AirbyteStreamNameNamespacePair, InterruptedException> typeAndDedupeStreamFunction = typingAndDedupingStreamConsumer(
+        sqlGenerator,
+        destinationHandler,
+        parsedCatalog,
+        use1s1t,
+        overwriteStreamsWithTmpTable);
+
+    ThrowingConsumer<BigQueryWriteConfig, InterruptedException> replaceFinalTableConsumer =
+        getReplaceFinalTableConsumer(
+            use1s1t,
+            sqlGenerator,
+            destinationHandler,
+            overwriteStreamsWithTmpTable,
+            parsedCatalog);
+
+    return new BufferedStreamConsumer(
         outputRecordCollector,
-        onStartFunction(bigQueryGcsOperations, writeConfigsByDescriptor, typerDeduper),
-        (hasFailed, recordCounts) -> {
-          try {
-            onCloseFunction(bigQueryGcsOperations, writeConfigsByDescriptor, typerDeduper).accept(hasFailed, recordCounts);
-          } catch (final Exception e) {
-            throw new RuntimeException(e);
-          }
-        },
-        flusher,
+        onStartFunction(bigQueryGcsOperations, writeConfigs),
+        new SerializedBufferingStrategy(
+            onCreateBuffer,
+            catalog,
+            flushBufferFunction(bigQueryGcsOperations, writeConfigs, catalog, typeAndDedupeStreamFunction)),
+        onCloseFunction(bigQueryGcsOperations, writeConfigs, replaceFinalTableConsumer),
         catalog,
-        new BufferManager(getBigQueryBufferMemoryLimit()),
+        json -> true,
         defaultNamespace);
   }
 
-  /**
-   * Out BigQuery's uploader threads use a fair amount of memory. We believe this is largely due to
-   * the sdk client we use.
-   *
-   * @return number of bytes to make available for message buffering.
-   */
-  private long getBigQueryBufferMemoryLimit() {
-    return (long) (Runtime.getRuntime().maxMemory() * 0.4);
+  @FunctionalInterface
+  public interface ThrowingConsumer<T, E extends Exception> {
+
+    void accept(T t) throws E;
+
   }
 
-  private Map<StreamDescriptor, BigQueryWriteConfig> createWriteConfigs(final JsonNode config,
-                                                                        final ConfiguredAirbyteCatalog catalog,
-                                                                        final ParsedCatalog parsedCatalog,
-                                                                        final Function<JsonNode, BigQueryRecordFormatter> recordFormatterCreator,
-                                                                        final Function<String, String> tmpTableNameTransformer) {
+  private ThrowingConsumer<AirbyteStreamNameNamespacePair, InterruptedException> typingAndDedupingStreamConsumer(final BigQuerySqlGenerator sqlGenerator,
+                                                                                                                 final BigQueryDestinationHandler destinationHandler,
+                                                                                                                 final ParsedCatalog parsedCatalog,
+                                                                                                                 final boolean use1s1t,
+                                                                                                                 final Map<SqlGenerator.StreamId, String> overwriteStreamsWithTmpTable) {
+    return (streamId) -> {
+      if (use1s1t) {
+        final var streamConfig = parsedCatalog.getStream(streamId.getNamespace(), streamId.getName());
+        String suffix;
+        suffix = overwriteStreamsWithTmpTable.getOrDefault(streamConfig.id(), "");
+        final String sql = sqlGenerator.updateTable(suffix, streamConfig);
+        destinationHandler.execute(sql);
+      }
+    };
+  }
+
+  private Map<AirbyteStreamNameNamespacePair, BigQueryWriteConfig> createWriteConfigs(final JsonNode config,
+                                                                                      final ConfiguredAirbyteCatalog catalog,
+                                                                                      final ParsedCatalog parsedCatalog,
+                                                                                      final Function<JsonNode, BigQueryRecordFormatter> recordFormatterCreator,
+                                                                                      final Function<String, String> tmpTableNameTransformer,
+                                                                                      final Function<String, String> targetTableNameTransformer) {
     return catalog.getStreams().stream()
         .map(configuredStream -> {
           Preconditions.checkNotNull(configuredStream.getDestinationSyncMode(), "Undefined destination sync mode");
 
           final AirbyteStream stream = configuredStream.getStream();
-          final StreamConfig streamConfig = parsedCatalog.getStream(stream.getNamespace(), stream.getName());
+          StreamConfig streamConfig = parsedCatalog.getStream(stream.getNamespace(), stream.getName());
           final String streamName = stream.getName();
           final BigQueryRecordFormatter recordFormatter = recordFormatterCreator.apply(stream.getJsonSchema());
 
-          final var internalTableNamespace = streamConfig.id().rawNamespace();
-          final var targetTableName = streamConfig.id().rawName();
+          final var internalTableNamespace = TypingAndDedupingFlag.isDestinationV2() ? streamConfig.id().rawNamespace() : BigQueryUtils.sanitizeDatasetId(stream.getNamespace());
+          final var targetTableName =
+              TypingAndDedupingFlag.isDestinationV2() ? streamConfig.id().rawName() : targetTableNameTransformer.apply(streamName);
 
           final BigQueryWriteConfig writeConfig = new BigQueryWriteConfig(
               streamName,
@@ -116,7 +160,7 @@ public class BigQueryStagingConsumerFactory {
           return writeConfig;
         })
         .collect(Collectors.toMap(
-            c -> new StreamDescriptor().withName(c.streamName()).withNamespace(c.namespace()),
+            c -> new AirbyteStreamNameNamespacePair(c.streamName(), c.namespace()),
             Functions.identity()));
   }
 
@@ -131,17 +175,14 @@ public class BigQueryStagingConsumerFactory {
    * @param writeConfigs configuration settings used to describe how to write data and where it exists
    */
   private OnStartFunction onStartFunction(final BigQueryStagingOperations bigQueryGcsOperations,
-                                          final Map<StreamDescriptor, BigQueryWriteConfig> writeConfigs,
-                                          final TyperDeduper typerDeduper) {
+                                          final Map<AirbyteStreamNameNamespacePair, BigQueryWriteConfig> writeConfigs) {
     return () -> {
       LOGGER.info("Preparing airbyte_raw tables in destination started for {} streams", writeConfigs.size());
-      typerDeduper.prepareSchemasAndRunMigrations();
-
       for (final BigQueryWriteConfig writeConfig : writeConfigs.values()) {
         LOGGER.info("Preparing staging are in destination for schema: {}, stream: {}, target table: {}, stage: {}",
             writeConfig.tableSchema(), writeConfig.streamName(), writeConfig.targetTableId(), writeConfig.streamName());
         // In Destinations V2, we will always use the 'airbyte' schema/namespace for raw tables
-        final String rawDatasetId = DEFAULT_AIRBYTE_INTERNAL_NAMESPACE;
+        final String rawDatasetId = TypingAndDedupingFlag.isDestinationV2() ? AIRBYTE_NAMESPACE_SCHEMA : writeConfig.datasetId();
         // Regardless, ensure the schema the customer wants to write to exists
         bigQueryGcsOperations.createSchemaIfNotExists(writeConfig.datasetId(), writeConfig.datasetLocation());
         // Schema used for raw and airbyte internal tables
@@ -157,9 +198,88 @@ public class BigQueryStagingConsumerFactory {
           bigQueryGcsOperations.truncateTableIfExists(rawDatasetId, writeConfig.targetTableId(), writeConfig.tableSchema());
         }
       }
+      LOGGER.info("Preparing airbyte_raw tables in destination completed.");
+    };
+  }
 
-      typerDeduper.prepareFinalTables();
-      LOGGER.info("Preparing tables in destination completed.");
+  private Map<SqlGenerator.StreamId, String> createFinalTables(boolean use1s1t,
+                                                               final ParsedCatalog parsedCatalog,
+                                                               final BigQueryDestinationHandler destinationHandler,
+                                                               final BigQuerySqlGenerator sqlGenerator)
+      throws InterruptedException {
+    // TODO: share this code from BigQueryRecordConsumer
+    Map<SqlGenerator.StreamId, String> overwriteStreamsWithTmpTable = new HashMap<>();
+    if (use1s1t) {
+      // For each stream, make sure that its corresponding final table exists.
+      for (StreamConfig stream : parsedCatalog.streams()) {
+        final Optional<TableDefinition> existingTable = destinationHandler.findExistingTable(stream.id());
+        if (existingTable.isEmpty()) {
+          destinationHandler.execute(sqlGenerator.createTable(stream, ""));
+          if (stream.destinationSyncMode() == DestinationSyncMode.OVERWRITE) {
+            // We're creating this table for the first time. Write directly into it.
+            overwriteStreamsWithTmpTable.put(stream.id(), "");
+          }
+        } else {
+          destinationHandler.execute(sqlGenerator.alterTable(stream, existingTable.get()));
+          if (stream.destinationSyncMode() == DestinationSyncMode.OVERWRITE) {
+            final BigInteger rowsInFinalTable = destinationHandler.getFinalTable(stream.id()).getNumRows();
+            if (new BigInteger("0").equals(rowsInFinalTable)) {
+              // The table already exists but is empty. We'll load data incrementally.
+              // (this might be because the user ran a reset, which creates an empty table)
+              overwriteStreamsWithTmpTable.put(stream.id(), "");
+            } else {
+              // We're working with an existing table. Write into a tmp table. We'll overwrite the table at the
+              // end of the sync.
+              overwriteStreamsWithTmpTable.put(stream.id(), OVERWRITE_TABLE_SUFFIX);
+              destinationHandler.execute(sqlGenerator.createTable(stream, OVERWRITE_TABLE_SUFFIX));
+            }
+          }
+        }
+      }
+    }
+    return overwriteStreamsWithTmpTable;
+  }
+
+  /**
+   * Flushes buffer data, writes to staging environment then proceeds to upload those same records to
+   * destination table
+   *
+   * @param bigQueryGcsOperations collection of utility SQL operations
+   * @param writeConfigs book keeping configurations for writing and storing state to write records
+   * @param catalog configured Airbyte catalog
+   */
+  private FlushBufferFunction flushBufferFunction(
+                                                  final BigQueryStagingOperations bigQueryGcsOperations,
+                                                  final Map<AirbyteStreamNameNamespacePair, BigQueryWriteConfig> writeConfigs,
+                                                  final ConfiguredAirbyteCatalog catalog,
+                                                  final ThrowingConsumer<AirbyteStreamNameNamespacePair, InterruptedException> typerDeduper) {
+    return (pair, writer) -> {
+      LOGGER.info("Flushing buffer for stream {} ({}) to staging", pair.getName(), FileUtils.byteCountToDisplaySize(writer.getByteCount()));
+      if (!writeConfigs.containsKey(pair)) {
+        throw new IllegalArgumentException(
+            String.format("Message contained record from a stream that was not in the catalog: %s.\nKeys: %s\ncatalog: %s", pair,
+                writeConfigs.keySet(), Jsons.serialize(catalog)));
+      }
+
+      final BigQueryWriteConfig writeConfig = writeConfigs.get(pair);
+      final String datasetId = writeConfig.datasetId();
+      final String stream = writeConfig.streamName();
+      try (writer) {
+        writer.flush();
+        final String stagedFile = bigQueryGcsOperations.uploadRecordsToStage(datasetId, stream, writer);
+        /*
+         * The primary reason for still adding staged files despite immediately uploading the staged file to
+         * the destination's raw table is because the cleanup for the staged files will occur at the end of
+         * the sync
+         */
+        writeConfig.addStagedFile(stagedFile);
+        bigQueryGcsOperations.copyIntoTableFromStage(datasetId, stream, writeConfig.targetTableId(), writeConfig.tableSchema(),
+            List.of(stagedFile));
+        typerDeduper.accept(new AirbyteStreamNameNamespacePair(writeConfig.streamName(), writeConfig.namespace()));
+      } catch (final Exception e) {
+        LOGGER.error("Failed to flush and commit buffer data into destination's raw table:", e);
+        throw new RuntimeException("Failed to upload buffer to stage and commit to destination", e);
+      }
     };
   }
 
@@ -170,22 +290,40 @@ public class BigQueryStagingConsumerFactory {
    * @param writeConfigs configuration settings used to describe how to write data and where it exists
    */
   private OnCloseFunction onCloseFunction(final BigQueryStagingOperations bigQueryGcsOperations,
-                                          final Map<StreamDescriptor, BigQueryWriteConfig> writeConfigs,
-                                          final TyperDeduper typerDeduper) {
-    return (hasFailed, streamSyncSummaries) -> {
+                                          final Map<AirbyteStreamNameNamespacePair, BigQueryWriteConfig> writeConfigs,
+                                          final ThrowingConsumer<BigQueryWriteConfig, InterruptedException> replaceFinalTableConsumer) {
+    return (hasFailed) -> {
       /*
        * Previously the hasFailed value was used to commit any remaining staged files into destination,
        * however, with the changes to checkpointing this will no longer be necessary since despite partial
        * successes, we'll be committing the target table (aka airbyte_raw) table throughout the sync
        */
-      typerDeduper.typeAndDedupe(streamSyncSummaries);
+
       LOGGER.info("Cleaning up destination started for {} streams", writeConfigs.size());
-      for (final Map.Entry<StreamDescriptor, BigQueryWriteConfig> entry : writeConfigs.entrySet()) {
-        bigQueryGcsOperations.dropStageIfExists(entry.getValue().datasetId(), entry.getValue().streamName());
+      for (final BigQueryWriteConfig writeConfig : writeConfigs.values()) {
+        bigQueryGcsOperations.dropStageIfExists(writeConfig.datasetId(), writeConfig.streamName());
+        // replace final table
+        replaceFinalTableConsumer.accept(writeConfig);
       }
-      typerDeduper.commitFinalTables();
-      typerDeduper.cleanup();
       LOGGER.info("Cleaning up destination completed.");
+    };
+  }
+
+  private ThrowingConsumer<BigQueryWriteConfig, InterruptedException> getReplaceFinalTableConsumer(boolean use1s1t,
+                                                                                                   final BigQuerySqlGenerator sqlGenerator,
+                                                                                                   final BigQueryDestinationHandler destinationHandler,
+                                                                                                   final Map<SqlGenerator.StreamId, String> overwriteStreamsWithTmpTable,
+                                                                                                   final ParsedCatalog parsedCatalog) {
+    return (writeConfig) -> {
+      final var streamConfig = parsedCatalog.getStream(writeConfig.namespace(), writeConfig.streamName());
+      if (use1s1t && DestinationSyncMode.OVERWRITE.equals(writeConfig.syncMode())) {
+        LOGGER.info("Overwriting final table with tmp table");
+        final Optional<String> overwriteFinalTable =
+            sqlGenerator.overwriteFinalTable(overwriteStreamsWithTmpTable.get(streamConfig.id()), streamConfig);
+        if (overwriteFinalTable.isPresent()) {
+          destinationHandler.execute(overwriteFinalTable.get());
+        }
+      }
     };
   }
 

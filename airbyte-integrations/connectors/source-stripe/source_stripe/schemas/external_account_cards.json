@@ -73,12 +73,6 @@
     },
     "account": {
       "type": ["string", "null"]
-    },
-    "updated": {
-      "type": ["null", "integer"]
-    },
-    "is_deleted": {
-      "type": ["null", "boolean"]
     }
   }
 }

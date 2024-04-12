@@ -13,9 +13,6 @@
     "account_holder_type": {
       "type": ["null", "string"]
     },
-    "account_type": {
-      "type": ["null", "string"]
-    },
     "bank_name": {
       "type": ["null", "string"]
     },
@@ -43,12 +40,6 @@
     },
     "status": {
       "type": ["null", "string"]
-    },
-    "updated": {
-      "type": ["null", "integer"]
-    },
-    "is_deleted": {
-      "type": ["null", "boolean"]
     }
   }
 }

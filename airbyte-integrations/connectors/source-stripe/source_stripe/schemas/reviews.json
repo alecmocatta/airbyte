@@ -15,9 +15,6 @@
     "created": {
       "type": ["null", "integer"]
     },
-    "updated": {
-      "type": ["null", "integer"]
-    },
     "id": {
       "type": ["null", "string"]
     },
@@ -75,6 +72,7 @@
           "type": ["null", "string"]
         },
         "version": {
+
           "type": ["null", "string"]
         }
       }

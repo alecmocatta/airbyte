@@ -9,9 +9,7 @@
     "amount_details": {
       "type": ["null", "object"],
       "properties": {
-        "atm_fee": {
-          "type": ["null", "integer"]
-        }
+        "atm_fee": ["null", "integer"]
       }
     },
     "authorization": {
@@ -27,9 +25,6 @@
       "type": ["null", "string"]
     },
     "created": {
-      "type": ["null", "integer"]
-    },
-    "updated": {
       "type": ["null", "integer"]
     },
     "currency": {
@@ -79,6 +74,7 @@
     "metadata": {
       "type": ["null", "object"],
       "additionalProperties": true
+
     },
     "object": {
       "type": ["null", "string"]

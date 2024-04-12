@@ -10,7 +10,6 @@ from datetime import datetime
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlparse
 
-import freezegun
 import pendulum
 import pytest
 import pytz
@@ -21,24 +20,15 @@ from source_zendesk_support.streams import (
     DATETIME_FORMAT,
     END_OF_STREAM_KEY,
     LAST_END_TIME_KEY,
-    AccountAttributes,
-    ArticleComments,
-    ArticleCommentVotes,
-    Articles,
-    ArticleVotes,
-    AttributeDefinitions,
     AuditLogs,
-    BaseZendeskSupportStream,
+    BaseSourceZendeskSupportStream,
     Brands,
     CustomRoles,
     GroupMemberships,
     Groups,
     Macros,
-    OrganizationMemberships,
     Organizations,
-    PostCommentVotes,
-    Posts,
-    PostVotes,
+    OrganizationMemberships,
     SatisfactionRatings,
     Schedules,
     SlaPolicies,
@@ -51,9 +41,6 @@ from source_zendesk_support.streams import (
     TicketMetricEvents,
     TicketMetrics,
     Tickets,
-    TicketSkips,
-    Topics,
-    UserFields,
     Users,
     UserSettingsStream,
 )
@@ -73,19 +60,6 @@ TEST_CONFIG = {
     "start_date": "2021-06-01T00:00:00Z",
     "credentials": {"credentials": "api_token", "email": "integration-test@airbyte.io", "api_token": "api_token"},
 }
-
-# raw old config
-TEST_OLD_CONFIG = {
-    "auth_method": {"auth_method": "api_token", "email": "integration-test@airbyte.io", "api_token": "api_token"},
-    "subdomain": "sandbox",
-    "start_date": "2021-06-01T00:00:00Z",
-}
-
-TEST_CONFIG_WITHOUT_START_DATE = {
-    "subdomain": "sandbox",
-    "credentials": {"credentials": "api_token", "email": "integration-test@airbyte.io", "api_token": "api_token"},
-}
-
 
 # raw config oauth
 TEST_CONFIG_OAUTH = {
@@ -134,20 +108,10 @@ def test_convert_config2stream_args(config):
     assert "authenticator" in result
 
 
-@freezegun.freeze_time("2022-01-01")
-def test_default_start_date():
-    result = SourceZendeskSupport().convert_config2stream_args(TEST_CONFIG_WITHOUT_START_DATE)
-    assert result["start_date"] == "2020-01-01T00:00:00Z"
-
-
 @pytest.mark.parametrize(
     "config, expected",
-    [
-        (TEST_CONFIG, "aW50ZWdyYXRpb24tdGVzdEBhaXJieXRlLmlvL3Rva2VuOmFwaV90b2tlbg=="),
-        (TEST_CONFIG_OAUTH, "test_access_token"),
-        (TEST_OLD_CONFIG, "aW50ZWdyYXRpb24tdGVzdEBhaXJieXRlLmlvL3Rva2VuOmFwaV90b2tlbg=="),
-    ],
-    ids=["api_token", "oauth", "old_config"],
+    [(TEST_CONFIG, "aW50ZWdyYXRpb24tdGVzdEBhaXJieXRlLmlvL3Rva2VuOmFwaV90b2tlbg=="), (TEST_CONFIG_OAUTH, "test_access_token")],
+    ids=["api_token", "oauth"],
 )
 def test_get_authenticator(config, expected):
     # we expect base64 from creds input
@@ -171,35 +135,23 @@ def test_check(response, start_date, check_passed):
 
 
 @pytest.mark.parametrize(
-    "ticket_forms_response, status_code, expected_n_streams, expected_warnings, reason",
+    "ticket_forms_response, status_code, expected_n_streams, expected_warnings",
     [
-        ('{"ticket_forms": [{"id": 1, "updated_at": "2021-07-08T00:05:45Z"}]}', 200, 34, [], None),
+        ({"ticket_forms": [{"id": 1, "updated_at": "2021-07-08T00:05:45Z"}]}, 200, 20, []),
         (
-            '{"error": "Not sufficient permissions"}',
+            {"error": "Not sufficient permissions"},
             403,
-            31,
-            [
-                "Skipping stream ticket_forms, error message: Not sufficient permissions. Please ensure the authenticated user has access to this stream. If the issue persists, contact Zendesk support."
-            ],
-            None,
-        ),
-        (
-            "",
-            404,
-            31,
-            [
-                "Skipping stream ticket_forms, error message: {'title': 'Not Found', 'message': 'Received empty JSON response'}. Please ensure the authenticated user has access to this stream. If the issue persists, contact Zendesk support."
-            ],
-            "Not Found",
+            19,
+            ["Skipping stream ticket_forms: Check permissions, error message: Not sufficient permissions."],
         ),
     ],
-    ids=["forms_accessible", "forms_inaccessible", "forms_not_exists"],
+    ids=["forms_accessible", "forms_inaccessible"],
 )
-def test_full_access_streams(caplog, requests_mock, ticket_forms_response, status_code, expected_n_streams, expected_warnings, reason):
-    requests_mock.get("/api/v2/ticket_forms", status_code=status_code, text=ticket_forms_response, reason=reason)
+def test_full_access_streams(caplog, requests_mock, ticket_forms_response, status_code, expected_n_streams, expected_warnings):
+    requests_mock.get("/api/v2/ticket_forms", status_code=status_code, json=ticket_forms_response)
     result = SourceZendeskSupport().streams(config=TEST_CONFIG)
     assert len(result) == expected_n_streams
-    logged_warnings = (record for record in caplog.records if record.levelname == "ERROR")
+    logged_warnings = iter([record for record in caplog.records if record.levelname == "ERROR"])
     for msg in expected_warnings:
         assert msg in next(logged_warnings).message
 
@@ -212,41 +164,82 @@ def time_sleep_mock(mocker):
 
 def test_str2datetime():
     expected = datetime.strptime(DATETIME_STR, DATETIME_FORMAT)
-    output = BaseZendeskSupportStream.str2datetime(DATETIME_STR)
+    output = BaseSourceZendeskSupportStream.str2datetime(DATETIME_STR)
     assert output == expected
 
 
 def test_datetime2str():
     expected = datetime.strftime(DATETIME_FROM_STR.replace(tzinfo=pytz.UTC), DATETIME_FORMAT)
-    output = BaseZendeskSupportStream.datetime2str(DATETIME_FROM_STR)
+    output = BaseSourceZendeskSupportStream.datetime2str(DATETIME_FROM_STR)
     assert output == expected
 
 
 def test_str2unixtime():
     expected = calendar.timegm(DATETIME_FROM_STR.utctimetuple())
-    output = BaseZendeskSupportStream.str2unixtime(DATETIME_STR)
+    output = BaseSourceZendeskSupportStream.str2unixtime(DATETIME_STR)
     assert output == expected
 
 
 def test_check_start_time_param():
     expected = 1626936955
     start_time = calendar.timegm(pendulum.parse(DATETIME_STR).utctimetuple())
-    output = SourceZendeskIncrementalExportStream.validate_start_time(start_time)
+    output = SourceZendeskIncrementalExportStream.check_start_time_param(start_time)
     assert output == expected
+
+
+def test_parse_next_page_number(requests_mock):
+    expected = dict(parse_qsl(urlparse(TICKET_EVENTS_STREAM_RESPONSE.get("next_page")).query)).get("page")
+    requests_mock.get(STREAM_URL, json=TICKET_EVENTS_STREAM_RESPONSE)
+    test_response = requests.get(STREAM_URL)
+    output = BaseSourceZendeskSupportStream._parse_next_page_number(test_response)
+    assert output == expected
+
+
+def test_parse_next_page_number_from_empty_json(requests_mock):
+    requests_mock.get(STREAM_URL, text="", status_code=403)
+    test_response = requests.get(STREAM_URL)
+    output = BaseSourceZendeskSupportStream._parse_next_page_number(test_response)
+    assert output is None
+
+
+def test_next_page_token(requests_mock):
+    # mocking the logic of next_page_token
+    if TICKET_EVENTS_STREAM_RESPONSE.get(END_OF_STREAM_KEY) is False:
+        expected = {"created_at": 1122334455}
+    else:
+        expected = None
+    requests_mock.get(STREAM_URL, json=TICKET_EVENTS_STREAM_RESPONSE)
+    test_response = requests.get(STREAM_URL)
+    output = TicketComments(**STREAM_ARGS).next_page_token(test_response)
+    assert expected == output
 
 
 @pytest.mark.parametrize(
     "stream_state, expected",
     [
         # valid state, expect the value of the state
-        ({"generated_timestamp": 1648771200}, 1648771200),
-        (None, 1622505600),
+        ({"updated_at": "2022-04-01"}, 1648771200),
+        # invalid state, expect the start_date from STREAM_ARGS
+        ({"updated_at": ""}, 1622505600),
+        ({"updated_at": None}, 1622505600),
+        ({"missing_cursor": "2022-04-01"}, 1622505600),
     ],
-    ids=["state present", "state is None"],
+    ids=["state present", "empty string in state", "state is None", "cursor is not in the state object"],
 )
 def test_check_stream_state(stream_state, expected):
-    result = Tickets(**STREAM_ARGS).get_stream_state_value(stream_state)
+    result = Tickets(**STREAM_ARGS).check_stream_state(stream_state)
     assert result == expected
+
+
+def test_request_params(requests_mock):
+    expected = {"start_time": calendar.timegm(pendulum.parse(STREAM_ARGS.get("start_date")).utctimetuple()), "include": "comment_events"}
+    stream_state = None
+    requests_mock.get(STREAM_URL, json=TICKET_EVENTS_STREAM_RESPONSE)
+    test_response = requests.get(STREAM_URL)
+    next_page_token = TicketComments(**STREAM_ARGS).next_page_token(test_response)
+    output = TicketComments(**STREAM_ARGS).request_params(stream_state, None)
+    assert next_page_token is not None
+    assert expected == output
 
 
 def test_parse_response_from_empty_json(requests_mock):
@@ -276,7 +269,6 @@ class TestAllStreams:
             (Groups),
             (Macros),
             (Organizations),
-            (Posts),
             (OrganizationMemberships),
             (SatisfactionRatings),
             (SlaPolicies),
@@ -286,17 +278,12 @@ class TestAllStreams:
             (TicketFields),
             (TicketForms),
             (TicketMetrics),
-            (TicketSkips),
             (TicketMetricEvents),
             (Tickets),
-            (Topics),
             (Users),
             (Brands),
             (CustomRoles),
             (Schedules),
-            (AccountAttributes),
-            (AttributeDefinitions),
-            (UserFields),
         ],
         ids=[
             "AuditLogs",
@@ -304,7 +291,6 @@ class TestAllStreams:
             "Groups",
             "Macros",
             "Organizations",
-            "Posts",
             "OrganizationMemberships",
             "SatisfactionRatings",
             "SlaPolicies",
@@ -314,17 +300,12 @@ class TestAllStreams:
             "TicketFields",
             "TicketForms",
             "TicketMetrics",
-            "TicketSkips",
             "TicketMetricEvents",
             "Tickets",
-            "Topics",
             "Users",
             "Brands",
             "CustomRoles",
             "Schedules",
-            "AccountAttributes",
-            "AttributeDefinitions",
-            "UserFields",
         ],
     )
     def test_streams(self, expected_stream_cls):
@@ -335,12 +316,6 @@ class TestAllStreams:
                 if expected_stream_cls in streams:
                     assert isinstance(stream, expected_stream_cls)
 
-    def test_ticket_forms_exception_stream(self):
-        with patch.object(TicketForms, "read_records", return_value=[{}]) as mocked_records:
-            mocked_records.side_effect = Exception("The error")
-            streams = SourceZendeskSupport().streams(TEST_CONFIG)
-            assert not any([isinstance(stream, TicketForms) for stream in streams])
-
     @pytest.mark.parametrize(
         "stream_cls, expected",
         [
@@ -348,8 +323,7 @@ class TestAllStreams:
             (GroupMemberships, "group_memberships"),
             (Groups, "groups"),
             (Macros, "macros"),
-            (Organizations, "incremental/organizations.json"),
-            (Posts, "community/posts"),
+            (Organizations, "organizations"),
             (OrganizationMemberships, "organization_memberships"),
             (SatisfactionRatings, "satisfaction_ratings"),
             (SlaPolicies, "slas/policies.json"),
@@ -359,17 +333,12 @@ class TestAllStreams:
             (TicketFields, "ticket_fields"),
             (TicketForms, "ticket_forms"),
             (TicketMetrics, "ticket_metrics"),
-            (TicketSkips, "skips.json"),
             (TicketMetricEvents, "incremental/ticket_metric_events"),
-            (Tickets, "incremental/tickets/cursor.json"),
-            (Users, "incremental/users/cursor.json"),
-            (Topics, "community/topics"),
+            (Tickets, "incremental/tickets.json"),
+            (Users, "incremental/users.json"),
             (Brands, "brands"),
             (CustomRoles, "custom_roles"),
             (Schedules, "business_hours/schedules.json"),
-            (AccountAttributes, "routing/attributes"),
-            (AttributeDefinitions, "routing/attributes/definitions"),
-            (UserFields, "user_fields"),
         ],
         ids=[
             "AuditLogs",
@@ -377,7 +346,6 @@ class TestAllStreams:
             "Groups",
             "Macros",
             "Organizations",
-            "Posts",
             "OrganizationMemberships",
             "SatisfactionRatings",
             "SlaPolicies",
@@ -387,17 +355,12 @@ class TestAllStreams:
             "TicketFields",
             "TicketForms",
             "TicketMetrics",
-            "TicketSkips",
             "TicketMetricEvents",
             "Tickets",
-            "Topics",
             "Users",
             "Brands",
             "CustomRoles",
             "Schedules",
-            "AccountAttributes",
-            "AttributeDefinitions",
-            "UserFields",
         ],
     )
     def test_path(self, stream_cls, expected):
@@ -409,8 +372,22 @@ class TestAllStreams:
 class TestSourceZendeskSupportStream:
     @pytest.mark.parametrize(
         "stream_cls",
-        [(Macros), (Posts), (Groups), (SatisfactionRatings), (TicketFields), (TicketMetrics), (Topics)],
-        ids=["Macros", "Posts", "Groups", "SatisfactionRatings", "TicketFields", "TicketMetrics", "Topics"],
+        [
+            (Macros),
+            (Organizations),
+            (Groups),
+            (SatisfactionRatings),
+            (TicketFields),
+            (TicketMetrics),
+        ],
+        ids=[
+            "Macros",
+            "Organizations",
+            "Groups",
+            "SatisfactionRatings",
+            "TicketFields",
+            "TicketMetrics",
+        ],
     )
     def test_parse_response(self, requests_mock, stream_cls):
         stream = stream_cls(**STREAM_ARGS)
@@ -421,24 +398,24 @@ class TestSourceZendeskSupportStream:
         output = list(stream.parse_response(test_response, None))
         assert expected == output
 
-    def test_attribute_definition_parse_response(self, requests_mock):
-        stream = AttributeDefinitions(**STREAM_ARGS)
-        conditions_all = {"subject": "number_of_incidents", "title": "Number of incidents"}
-        conditions_any = {"subject": "brand", "title": "Brand"}
-        response_json = {"definitions": {"conditions_all": [conditions_all], "conditions_any": [conditions_any]}}
-        requests_mock.get(STREAM_URL, json=response_json)
-        test_response = requests.get(STREAM_URL)
-        output = list(stream.parse_response(test_response, None))
-        expected_records = [
-            {"condition": "all", "subject": "number_of_incidents", "title": "Number of incidents"},
-            {"condition": "any", "subject": "brand", "title": "Brand"},
-        ]
-        assert expected_records == output
-
     @pytest.mark.parametrize(
         "stream_cls",
-        [(Macros), (Organizations), (Posts), (Groups), (SatisfactionRatings), (TicketFields), (TicketMetrics), (Topics)],
-        ids=["Macros", "Organizations", "Posts", "Groups", "SatisfactionRatings", "TicketFields", "TicketMetrics", "Topics"],
+        [
+            (Macros),
+            (Organizations),
+            (Groups),
+            (SatisfactionRatings),
+            (TicketFields),
+            (TicketMetrics),
+        ],
+        ids=[
+            "Macros",
+            "Organizations",
+            "Groups",
+            "SatisfactionRatings",
+            "TicketFields",
+            "TicketMetrics",
+        ],
     )
     def test_url_base(self, stream_cls):
         stream = stream_cls(**STREAM_ARGS)
@@ -449,7 +426,6 @@ class TestSourceZendeskSupportStream:
         "stream_cls, current_state, last_record, expected",
         [
             (Macros, {}, {"updated_at": "2022-03-17T16:03:07Z"}, {"updated_at": "2022-03-17T16:03:07Z"}),
-            (Posts, {}, {"updated_at": "2022-03-17T16:03:07Z"}, {"updated_at": "2022-03-17T16:03:07Z"}),
             (
                 Organizations,
                 {"updated_at": "2022-03-17T16:03:07Z"},
@@ -460,9 +436,15 @@ class TestSourceZendeskSupportStream:
             (SatisfactionRatings, {}, {"updated_at": "2022-03-17T16:03:07Z"}, {"updated_at": "2022-03-17T16:03:07Z"}),
             (TicketFields, {}, {"updated_at": "2022-03-17T16:03:07Z"}, {"updated_at": "2022-03-17T16:03:07Z"}),
             (TicketMetrics, {}, {"updated_at": "2022-03-17T16:03:07Z"}, {"updated_at": "2022-03-17T16:03:07Z"}),
-            (Topics, {}, {"updated_at": "2022-03-17T16:03:07Z"}, {"updated_at": "2022-03-17T16:03:07Z"}),
         ],
-        ids=["Macros", "Posts", "Organizations", "Groups", "SatisfactionRatings", "TicketFields", "TicketMetrics", "Topics"],
+        ids=[
+            "Macros",
+            "Organizations",
+            "Groups",
+            "SatisfactionRatings",
+            "TicketFields",
+            "TicketMetrics",
+        ],
     )
     def test_get_updated_state(self, stream_cls, current_state, last_record, expected):
         stream = stream_cls(**STREAM_ARGS)
@@ -473,24 +455,20 @@ class TestSourceZendeskSupportStream:
         "stream_cls, expected",
         [
             (Macros, None),
-            (Posts, None),
-            (Organizations, {}),
+            (Organizations, None),
             (Groups, None),
             (TicketFields, None),
         ],
         ids=[
             "Macros",
-            "Posts",
             "Organizations",
             "Groups",
             "TicketFields",
         ],
     )
-    def test_next_page_token(self, stream_cls, expected, mocker):
+    def test_next_page_token(self, stream_cls, expected):
         stream = stream_cls(**STREAM_ARGS)
-        posts_response = mocker.Mock()
-        posts_response.json.return_value = {"next_page": None}
-        result = stream.next_page_token(response=posts_response)
+        result = stream.next_page_token()
         assert expected == result
 
     @pytest.mark.parametrize(
@@ -510,14 +488,21 @@ class TestSourceZendeskSupportStream:
     )
     def test_request_params(self, stream_cls, expected):
         stream = stream_cls(**STREAM_ARGS)
-        result = stream.request_params(stream_state={})
+        result = stream.request_params()
         assert expected == result
 
 
 class TestSourceZendeskSupportFullRefreshStream:
     @pytest.mark.parametrize(
         "stream_cls",
-        [(Tags), (SlaPolicies), (Brands), (CustomRoles), (Schedules), (UserSettingsStream), (AccountAttributes), (AttributeDefinitions)],
+        [
+            (Tags),
+            (SlaPolicies),
+            (Brands),
+            (CustomRoles),
+            (Schedules),
+            (UserSettingsStream),
+        ],
         ids=[
             "Tags",
             "SlaPolicies",
@@ -525,8 +510,6 @@ class TestSourceZendeskSupportFullRefreshStream:
             "CustomRoles",
             "Schedules",
             "UserSettingsStream",
-            "AccountAttributes",
-            "AttributeDefinitions",
         ],
     )
     def test_url_base(self, stream_cls):
@@ -543,8 +526,6 @@ class TestSourceZendeskSupportFullRefreshStream:
             (CustomRoles),
             (Schedules),
             (UserSettingsStream),
-            (AccountAttributes),
-            (AttributeDefinitions),
         ],
         ids=[
             "Tags",
@@ -553,8 +534,6 @@ class TestSourceZendeskSupportFullRefreshStream:
             "CustomRoles",
             "Schedules",
             "UserSettingsStream",
-            "AccountAttributes",
-            "AttributeDefinitions",
         ],
     )
     def test_next_page_token(self, requests_mock, stream_cls):
@@ -566,16 +545,14 @@ class TestSourceZendeskSupportFullRefreshStream:
         assert output is None
 
     @pytest.mark.parametrize(
-        "stream_cls, expected_params",
+        "stream_cls",
         [
-            (Tags, {"page[size]": 100}),
-            (SlaPolicies, {}),
-            (Brands, {"page[size]": 100}),
-            (CustomRoles, {}),
-            (Schedules, {"page[size]": 100}),
-            (UserSettingsStream, {}),
-            (AccountAttributes, {}),
-            (AttributeDefinitions, {}),
+            (Tags),
+            (SlaPolicies),
+            (Brands),
+            (CustomRoles),
+            (Schedules),
+            (UserSettingsStream),
         ],
         ids=[
             "Tags",
@@ -584,14 +561,13 @@ class TestSourceZendeskSupportFullRefreshStream:
             "CustomRoles",
             "Schedules",
             "UserSettingsStream",
-            "AccountAttributes",
-            "AttributeDefinitions",
         ],
     )
-    def test_request_params(self, stream_cls, expected_params):
+    def test_request_params(self, stream_cls):
+        expected = {"page": 1, "per_page": 100}
         stream = stream_cls(**STREAM_ARGS)
         result = stream.request_params(next_page_token=None, stream_state=None)
-        assert expected_params == result
+        assert expected == result
 
 
 class TestSourceZendeskSupportCursorPaginationStream:
@@ -603,7 +579,6 @@ class TestSourceZendeskSupportCursorPaginationStream:
             (TicketMetricEvents, {}, {"time": "2024-03-17T16:03:07Z"}, {"time": "2024-03-17T16:03:07Z"}),
             (TicketAudits, {}, {"created_at": "2025-03-17T16:03:07Z"}, {"created_at": "2025-03-17T16:03:07Z"}),
             (OrganizationMemberships, {}, {"updated_at": "2025-03-17T16:03:07Z"}, {"updated_at": "2025-03-17T16:03:07Z"}),
-            (TicketSkips, {}, {"updated_at": "2025-03-17T16:03:07Z"}, {"updated_at": "2025-03-17T16:03:07Z"}),
         ],
         ids=[
             "GroupMemberships",
@@ -611,7 +586,6 @@ class TestSourceZendeskSupportCursorPaginationStream:
             "TicketMetricEvents",
             "TicketAudits",
             "OrganizationMemberships",
-            "TicketSkips",
         ],
     )
     def test_get_updated_state(self, stream_cls, current_state, last_record, expected):
@@ -624,17 +598,7 @@ class TestSourceZendeskSupportCursorPaginationStream:
         [
             (GroupMemberships, {}, None),
             (TicketForms, {}, None),
-            (
-                TicketMetricEvents,
-                {
-                    "meta": {"has_more": True, "after_cursor": "<after_cursor>", "before_cursor": "<before_cursor>"},
-                    "links": {
-                        "prev": "https://subdomain.zendesk.com/api/v2/ticket_metrics.json?page%5Bbefore%5D=<before_cursor>%3D&page%5Bsize%5D=2",
-                        "next": "https://subdomain.zendesk.com/api/v2/ticket_metrics.json?page%5Bafter%5D=<after_cursor>%3D&page%5Bsize%5D=2",
-                    },
-                },
-                {"page[after]": "<after_cursor>"},
-            ),
+            (TicketMetricEvents, {}, None),
             (TicketAudits, {}, None),
             (
                 TicketMetrics,
@@ -645,7 +609,7 @@ class TestSourceZendeskSupportCursorPaginationStream:
                         "next": "https://subdomain.zendesk.com/api/v2/ticket_metrics.json?page%5Bafter%5D=<after_cursor>%3D&page%5Bsize%5D=2",
                     },
                 },
-                {"page[after]": "<after_cursor>"},
+                "<after_cursor>",
             ),
             (SatisfactionRatings, {}, None),
             (
@@ -657,18 +621,7 @@ class TestSourceZendeskSupportCursorPaginationStream:
                         "next": "https://subdomain.zendesk.com/api/v2/ticket_metrics.json?page%5Bafter%5D=<after_cursor>%3D&page%5Bsize%5D=2",
                     },
                 },
-                {"page[after]": "<after_cursor>"},
-            ),
-            (
-                TicketSkips,
-                {
-                    "meta": {"has_more": True, "after_cursor": "<after_cursor>", "before_cursor": "<before_cursor>"},
-                    "links": {
-                        "prev": "https://subdomain.zendesk.com/api/v2/ticket_metrics.json?page%5Bbefore%5D=<before_cursor>%3D&page%5Bsize%5D=2",
-                        "next": "https://subdomain.zendesk.com/api/v2/ticket_metrics.json?page%5Bafter%5D=<after_cursor>%3D&page%5Bsize%5D=2",
-                    },
-                },
-                {"page[after]": "<after_cursor>"},
+                "<after_cursor>",
             ),
         ],
         ids=[
@@ -679,11 +632,11 @@ class TestSourceZendeskSupportCursorPaginationStream:
             "TicketMetrics",
             "SatisfactionRatings",
             "OrganizationMemberships",
-            "TicketSkips",
         ],
     )
     def test_next_page_token(self, requests_mock, stream_cls, response, expected):
         stream = stream_cls(**STREAM_ARGS)
+        # stream_name = snake_case(stream.__class__.__name__)
         requests_mock.get(STREAM_URL, json=response)
         test_response = requests.get(STREAM_URL)
         output = stream.next_page_token(test_response)
@@ -697,26 +650,30 @@ class TestSourceZendeskSupportCursorPaginationStream:
             (TicketMetricEvents, 1622505600),
             (TicketAudits, 1622505600),
             (OrganizationMemberships, 1622505600),
-            (TicketSkips, 1622505600),
         ],
-        ids=["GroupMemberships", "TicketForms", "TicketMetricEvents", "TicketAudits", "OrganizationMemberships", "TicketSkips"],
+        ids=[
+            "GroupMemberships",
+            "TicketForms",
+            "TicketMetricEvents",
+            "TicketAudits",
+            "OrganizationMemberships",
+        ],
     )
     def test_check_stream_state(self, stream_cls, expected):
         stream = stream_cls(**STREAM_ARGS)
-        result = stream.get_stream_state_value()
+        result = stream.check_stream_state()
         assert result == expected
 
     @pytest.mark.parametrize(
         "stream_cls, expected",
         [
-            (GroupMemberships, {"page[size]": 100, "sort_by": "asc", "start_time": 1622505600}),
+            (GroupMemberships, {"page": 1, "per_page": 100, "sort_by": "asc", "start_time": 1622505600}),
             (TicketForms, {"start_time": 1622505600}),
-            (TicketMetricEvents, {"page[size]": 100, "start_time": 1622505600}),
-            (TicketAudits, {"sort_by": "created_at", "sort_order": "desc", "limit": 200}),
-            (SatisfactionRatings, {"page[size]": 100, "sort_by": "asc", "start_time": 1622505600}),
+            (TicketMetricEvents, {"start_time": 1622505600}),
+            (TicketAudits, {"sort_by": "created_at", "sort_order": "desc", "limit": 1000}),
+            (SatisfactionRatings, {"page": 1, "per_page": 100, "sort_by": "asc", "start_time": 1622505600}),
             (TicketMetrics, {"page[size]": 100, "start_time": 1622505600}),
-            (OrganizationMemberships, {"page[size]": 100, "start_time": 1622505600}),
-            (TicketSkips, {"page[size]": 100, "start_time": 1622505600}),
+            (OrganizationMemberships, {"page[size]": 100, "start_time": 1622505600})
         ],
         ids=[
             "GroupMemberships",
@@ -726,7 +683,6 @@ class TestSourceZendeskSupportCursorPaginationStream:
             "SatisfactionRatings",
             "TicketMetrics",
             "OrganizationMemberships",
-            "TicketSkips",
         ],
     )
     def test_request_params(self, stream_cls, expected):
@@ -750,7 +706,23 @@ class TestSourceZendeskIncrementalExportStream:
     def test_check_start_time_param(self, stream_cls):
         expected = int(dict(parse_qsl(urlparse(STREAM_URL).query)).get("start_time"))
         stream = stream_cls(**STREAM_ARGS)
-        result = stream.validate_start_time(expected)
+        result = stream.check_start_time_param(expected)
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "stream_cls, expected",
+        [
+            (Users, "incremental/users.json"),
+            (Tickets, "incremental/tickets.json"),
+        ],
+        ids=[
+            "Users",
+            "Tickets",
+        ],
+    )
+    def test_path(self, stream_cls, expected):
+        stream = stream_cls(**STREAM_ARGS)
+        result = stream.path()
         assert result == expected
 
     @pytest.mark.parametrize(
@@ -770,19 +742,17 @@ class TestSourceZendeskIncrementalExportStream:
         requests_mock.get(STREAM_URL, json={stream_name: {}})
         test_response = requests.get(STREAM_URL)
         output = stream.next_page_token(test_response)
-        assert output == {}
+        assert output is None
 
     @pytest.mark.parametrize(
         "stream_cls, expected",
         [
             (Users, {"start_time": 1622505600}),
             (Tickets, {"start_time": 1622505600}),
-            (Articles, {"sort_by": "updated_at", "sort_order": "asc", "start_time": 1622505600}),
         ],
         ids=[
             "Users",
             "Tickets",
-            "Articles",
         ],
     )
     def test_request_params(self, stream_cls, expected):
@@ -809,23 +779,6 @@ class TestSourceZendeskIncrementalExportStream:
         test_response = requests.get(STREAM_URL)
         output = list(stream.parse_response(test_response))
         assert expected == output
-
-    @pytest.mark.parametrize(
-        "stream_cls, stream_slice, expected_path",
-        [
-            (ArticleVotes, {"parent": {"id": 1}}, "help_center/articles/1/votes"),
-            (ArticleComments, {"parent": {"id": 1}}, "help_center/articles/1/comments"),
-            (ArticleCommentVotes, {"parent": {"id": 1, "source_id": 1}}, "help_center/articles/1/comments/1/votes"),
-        ],
-        ids=[
-            "ArticleVotes_path",
-            "ArticleComments_path",
-            "ArticleCommentVotes_path",
-        ],
-    )
-    def test_path(self, stream_cls, stream_slice, expected_path):
-        stream = stream_cls(**STREAM_ARGS)
-        assert stream.path(stream_slice=stream_slice) == expected_path
 
 
 class TestSourceZendeskSupportTicketEventsExportStream:
@@ -933,7 +886,7 @@ class TestSourceZendeskSupportTicketEventsExportStream:
 
 def test_read_tickets_stream(requests_mock):
     requests_mock.get(
-        "https://subdomain.zendesk.com/api/v2/incremental/tickets/cursor.json",
+        "https://subdomain.zendesk.com/api/v2/incremental/tickets.json",
         json={
             "tickets": [
                 {"custom_fields": []},
@@ -946,8 +899,7 @@ def test_read_tickets_stream(requests_mock):
                         {"id": 360023712840, "value": False},
                     ]
                 },
-            ],
-            "end_of_stream": True,
+            ]
         },
     )
 
@@ -965,149 +917,3 @@ def test_read_tickets_stream(requests_mock):
             ]
         },
     ]
-
-
-def test_read_post_votes_stream(requests_mock):
-    post_response = {
-        "posts": [{"id": 7253375870607, "title": "Test_post", "created_at": "2023-01-01T00:00:00Z", "updated_at": "2023-01-01T00:00:00Z"}]
-    }
-    requests_mock.get("https://subdomain.zendesk.com/api/v2/community/posts", json=post_response)
-
-    post_votes_response = {
-        "votes": [
-            {
-                "author_id": 89567,
-                "body": "Test_comment for Test_post",
-                "id": 35467,
-                "post_id": 7253375870607,
-                "updated_at": "2023-01-02T00:00:00Z",
-            }
-        ]
-    }
-    requests_mock.get("https://subdomain.zendesk.com/api/v2/community/posts/7253375870607/votes", json=post_votes_response)
-
-    stream = PostVotes(subdomain="subdomain", start_date="2020-01-01T00:00:00Z")
-    records = read_full_refresh(stream)
-    assert records == post_votes_response.get("votes")
-
-
-def test_read_post_comment_votes_stream(requests_mock):
-    post_response = {
-        "posts": [{"id": 7253375870607, "title": "Test_post", "created_at": "2023-01-01T00:00:00Z", "updated_at": "2023-01-01T00:00:00Z"}]
-    }
-    requests_mock.get("https://subdomain.zendesk.com/api/v2/community/posts", json=post_response)
-
-    post_comments_response = {
-        "comments": [
-            {
-                "author_id": 89567,
-                "body": "Test_comment for Test_post",
-                "id": 35467,
-                "post_id": 7253375870607,
-                "updated_at": "2023-01-02T00:00:00Z",
-            }
-        ]
-    }
-    requests_mock.get("https://subdomain.zendesk.com/api/v2/community/posts/7253375870607/comments", json=post_comments_response)
-
-    votes = [{"id": 35467, "user_id": 888887, "value": -1, "updated_at": "2023-01-03T00:00:00Z"}]
-    requests_mock.get("https://subdomain.zendesk.com/api/v2/community/posts/7253375870607/comments/35467/votes", json={"votes": votes})
-    stream = PostCommentVotes(subdomain="subdomain", start_date="2020-01-01T00:00:00Z")
-    records = read_full_refresh(stream)
-    assert records == votes
-
-
-def test_read_ticket_metric_events_request_params(requests_mock):
-    first_page_response = {
-        "ticket_metric_events": [
-            {"id": 1, "ticket_id": 123, "metric": "agent_work_time", "instance_id": 0, "type": "measure", "time": "2020-01-01T01:00:00Z"},
-            {
-                "id": 2,
-                "ticket_id": 123,
-                "metric": "pausable_update_time",
-                "instance_id": 0,
-                "type": "measure",
-                "time": "2020-01-01T01:00:00Z",
-            },
-            {"id": 3, "ticket_id": 123, "metric": "reply_time", "instance_id": 0, "type": "measure", "time": "2020-01-01T01:00:00Z"},
-            {
-                "id": 4,
-                "ticket_id": 123,
-                "metric": "requester_wait_time",
-                "instance_id": 1,
-                "type": "activate",
-                "time": "2020-01-01T01:00:00Z",
-            },
-        ],
-        "meta": {"has_more": True, "after_cursor": "<after_cursor>", "before_cursor": "<before_cursor>"},
-        "links": {
-            "prev": "https://subdomain.zendesk.com/api/v2/incremental/ticket_metric_events.json?page%5Bbefore%5D=<before_cursor>&page%5Bsize%5D=100&start_time=1577836800",
-            "next": "https://subdomain.zendesk.com/api/v2/incremental/ticket_metric_events.json?page%5Bafter%5D=<after_cursor>&page%5Bsize%5D=100&start_time=1577836800",
-        },
-        "end_of_stream": False,
-    }
-
-    second_page_response = {
-        "ticket_metric_events": [
-            {
-                "id": 5163373143183,
-                "ticket_id": 130,
-                "metric": "reply_time",
-                "instance_id": 1,
-                "type": "fulfill",
-                "time": "2022-07-18T16:39:48Z",
-            },
-            {
-                "id": 5163373143311,
-                "ticket_id": 130,
-                "metric": "requester_wait_time",
-                "instance_id": 0,
-                "type": "measure",
-                "time": "2022-07-18T16:39:48Z",
-            },
-        ],
-        "meta": {"has_more": False, "after_cursor": "<before_cursor>", "before_cursor": "<before_cursor>"},
-        "links": {
-            "prev": "https://subdomain.zendesk.com/api/v2/incremental/ticket_metric_events.json?page%5Bbefore%5D=<before_cursor>&page%5Bsize%5D=100&start_time=1577836800",
-            "next": "https://subdomain.zendesk.com/api/v2/incremental/ticket_metric_events.json?page%5Bbefore%5D=<before_cursor>&page%5Bsize%5D=100&start_time=1577836800",
-        },
-        "end_of_stream": True,
-    }
-    request_history = requests_mock.get(
-        "https://subdomain.zendesk.com/api/v2/incremental/ticket_metric_events",
-        [{"json": first_page_response}, {"json": second_page_response}],
-    )
-    stream = TicketMetricEvents(subdomain="subdomain", start_date="2020-01-01T00:00:00Z")
-    read_full_refresh(stream)
-    assert request_history.call_count == 2
-    assert request_history.last_request.qs == {"page[after]": ["<after_cursor>"], "page[size]": ["100"], "start_time": ["1577836800"]}
-
-
-@pytest.mark.parametrize("status_code", [(403), (404)])
-def test_read_tickets_comment(requests_mock, status_code):
-    request_history = requests_mock.get(
-        "https://subdomain.zendesk.com/api/v2/incremental/ticket_events.json", status_code=status_code, json={"error": "wrong permissions"}
-    )
-    stream = TicketComments(subdomain="subdomain", start_date="2020-01-01T00:00:00Z")
-    read_full_refresh(stream)
-    assert request_history.call_count == 1
-
-
-def test_read_non_json_error(requests_mock, caplog):
-    requests_mock.get("https://subdomain.zendesk.com/api/v2/incremental/tickets/cursor.json", text="not_json_response")
-    stream = Tickets(subdomain="subdomain", start_date="2020-01-01T00:00:00Z")
-    expected_message = (
-        "Skipping stream tickets: Non-JSON response received. Please ensure that you have enough permissions for this stream."
-    )
-    read_full_refresh(stream)
-    assert expected_message in (record.message for record in caplog.records if record.levelname == "ERROR")
-
-
-def test_read_ticket_audits_504_error(requests_mock, caplog):
-    requests_mock.get("https://subdomain.zendesk.com/api/v2/ticket_audits", status_code=504, text="upstream request timeout")
-    stream = TicketAudits(subdomain="subdomain", start_date="2020-01-01T00:00:00Z")
-    expected_message = (
-        "Skipping stream `ticket_audits`. Timed out waiting for response: upstream request timeout..."
-    )
-    read_full_refresh(stream)
-    assert expected_message in (record.message for record in caplog.records if record.levelname == "ERROR")

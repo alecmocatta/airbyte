@@ -15,10 +15,6 @@ import com.amazonaws.services.s3.model.InitiateMultipartUploadResult;
 import com.amazonaws.services.s3.model.UploadPartRequest;
 import com.amazonaws.services.s3.model.UploadPartResult;
 import com.fasterxml.jackson.databind.JsonNode;
-import io.airbyte.cdk.integrations.destination.s3.S3DestinationConfig;
-import io.airbyte.cdk.integrations.destination.s3.S3DestinationConfigFactory;
-import io.airbyte.cdk.integrations.destination.s3.StorageProvider;
-import io.airbyte.commons.json.Jsons;
 import io.airbyte.protocol.models.v0.AirbyteConnectionStatus;
 import io.airbyte.protocol.models.v0.AirbyteConnectionStatus.Status;
 import org.junit.jupiter.api.BeforeEach;
@@ -56,7 +52,7 @@ public class S3DestinationStrictEncryptTest {
   @Test
   public void checksCustomEndpointIsHttpsOnly() {
     final S3Destination destinationWithHttpsOnlyEndpoint = new S3DestinationStrictEncrypt(factoryConfig);
-    final AirbyteConnectionStatus status = destinationWithHttpsOnlyEndpoint.check(Jsons.emptyObject());
+    final AirbyteConnectionStatus status = destinationWithHttpsOnlyEndpoint.check(null);
     assertEquals(Status.SUCCEEDED, status.getStatus(), "custom endpoint did not contain `s3-accesspoint`");
   }
 
@@ -80,7 +76,7 @@ public class S3DestinationStrictEncryptTest {
       }
 
     });
-    final AirbyteConnectionStatus status = destinationWithStandardUnsecuredEndpoint.check(Jsons.emptyObject());
+    final AirbyteConnectionStatus status = destinationWithStandardUnsecuredEndpoint.check(null);
     assertEquals(Status.FAILED, status.getStatus());
   }
 

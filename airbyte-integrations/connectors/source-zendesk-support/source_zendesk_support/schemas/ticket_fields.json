@@ -1,7 +1,4 @@
 {
-  "$schema": "https://json-schema.org/draft-07/schema#",
-  "title": "Ticket Fields",
-  "type": ["null", "object"],
   "properties": {
     "created_at": {
       "type": ["null", "string"],
@@ -97,14 +94,9 @@
     "system_field_options": {
       "type": ["null", "array"]
     },
-    "custom_statuses": {
-      "type": ["null", "array"]
-    },
-    "key": {
-      "type": ["null", "string"]
-    },
     "sub_type_id": {
       "type": ["null", "integer"]
     }
-  }
+  },
+  "type": ["null", "object"]
 }

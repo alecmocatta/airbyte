@@ -16,11 +16,10 @@ From the Airbyte repository root, run:
 
 #### Build
 Build the connector image via Gradle:
-
 ```
-./gradlew :airbyte-integrations:connectors:source-mongodb-v2:buildConnectorImage
+./gradlew :airbyte-integrations:connectors:source-mongodb-v2:airbyteDocker
 ```
-Once built, the docker image name and tag on your host will be `airbyte/source-mongodb-v2:dev`.
+When building via Gradle, the docker image name and tag, respectively, are the values of the `io.airbyte.name` and `io.airbyte.version` `LABEL`s in
 the Dockerfile.
 
 ## Testing
@@ -38,16 +37,13 @@ As a community contributor, you will need to have an Atlas cluster to test Mongo
 1. Create `secrets/credentials.json` file
    1. Insert below json to the file with your configuration
        ```
-       {
-            "cluster_type": "ATLAS_REPLICA_SET"
-            "database": "database_name",
-            "username": "username",
-            "password": "password",
-            "connection_string": "mongodb+srv://cluster0.abcd1.mongodb.net/",
-            "auth_source": "auth_database",
+      {
+         "database": "database_name",
+         "user": "user",
+         "password": "password",
+         "cluster_url": "cluster_url"
        }
       ```
-      where `installation_type` is one of `ATLAS_REPLICA_SET` or `SELF_HOSTED_REPLICA_SET` depending on the location of the target cluster.
 
 ## Airbyte Employee
 

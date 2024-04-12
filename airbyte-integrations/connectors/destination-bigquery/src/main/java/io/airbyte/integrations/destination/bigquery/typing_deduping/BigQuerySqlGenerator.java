@@ -4,82 +4,72 @@
 
 package io.airbyte.integrations.destination.bigquery.typing_deduping;
 
-import static io.airbyte.integrations.base.destination.typing_deduping.Sql.separately;
-import static io.airbyte.integrations.base.destination.typing_deduping.Sql.transactionally;
-import static io.airbyte.integrations.base.destination.typing_deduping.TypeAndDedupeTransaction.SOFT_RESET_SUFFIX;
 import static java.util.stream.Collectors.joining;
 
 import com.google.cloud.bigquery.StandardSQLTypeName;
+import com.google.cloud.bigquery.StandardTableDefinition;
+import com.google.cloud.bigquery.TableDefinition;
 import com.google.common.annotations.VisibleForTesting;
-import io.airbyte.integrations.base.destination.typing_deduping.AirbyteProtocolType;
 import io.airbyte.integrations.base.destination.typing_deduping.AirbyteType;
-import io.airbyte.integrations.base.destination.typing_deduping.Array;
-import io.airbyte.integrations.base.destination.typing_deduping.ColumnId;
-import io.airbyte.integrations.base.destination.typing_deduping.Sql;
+import io.airbyte.integrations.base.destination.typing_deduping.AirbyteType.AirbyteProtocolType;
+import io.airbyte.integrations.base.destination.typing_deduping.AirbyteType.Array;
+import io.airbyte.integrations.base.destination.typing_deduping.AirbyteType.OneOf;
+import io.airbyte.integrations.base.destination.typing_deduping.AirbyteType.Struct;
+import io.airbyte.integrations.base.destination.typing_deduping.AirbyteType.UnsupportedOneOf;
+import io.airbyte.integrations.base.destination.typing_deduping.AirbyteTypeUtils;
+import io.airbyte.integrations.base.destination.typing_deduping.CatalogParser.StreamConfig;
 import io.airbyte.integrations.base.destination.typing_deduping.SqlGenerator;
-import io.airbyte.integrations.base.destination.typing_deduping.StreamConfig;
-import io.airbyte.integrations.base.destination.typing_deduping.StreamId;
-import io.airbyte.integrations.base.destination.typing_deduping.Struct;
-import io.airbyte.integrations.base.destination.typing_deduping.Union;
-import io.airbyte.integrations.base.destination.typing_deduping.UnsupportedOneOf;
 import io.airbyte.integrations.destination.bigquery.BigQuerySQLNameTransformer;
 import io.airbyte.protocol.models.v0.DestinationSyncMode;
-import java.time.Instant;
-import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.stream.Stream;
-import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.text.StringSubstitutor;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 
-public class BigQuerySqlGenerator implements SqlGenerator {
+public class BigQuerySqlGenerator implements SqlGenerator<TableDefinition> {
 
   public static final String QUOTE = "`";
   private static final BigQuerySQLNameTransformer nameTransformer = new BigQuerySQLNameTransformer();
 
   private final ColumnId CDC_DELETED_AT_COLUMN = buildColumnId("_ab_cdc_deleted_at");
 
-  private final Logger LOGGER = LoggerFactory.getLogger(BigQuerySqlGenerator.class);
-
-  private final String projectId;
-  private final String datasetLocation;
-
-  /**
-   * @param projectId
-   * @param datasetLocation This is technically redundant with {@link BigQueryDestinationHandler}
-   *        setting the query execution location, but let's be explicit since this is typically a
-   *        compliance requirement.
-   */
-  public BigQuerySqlGenerator(final String projectId, final String datasetLocation) {
-    this.projectId = projectId;
-    this.datasetLocation = datasetLocation;
-  }
-
   @Override
   public StreamId buildStreamId(final String namespace, final String name, final String rawNamespaceOverride) {
     return new StreamId(
+        // TODO is this correct?
         nameTransformer.getNamespace(namespace),
         nameTransformer.convertStreamName(name),
         nameTransformer.getNamespace(rawNamespaceOverride),
-        nameTransformer.convertStreamName(StreamId.concatenateRawTableName(namespace, name)),
+        nameTransformer.convertStreamName(namespace + "_" + name),
         namespace,
         name);
   }
 
   @Override
-  public ColumnId buildColumnId(final String name, final String suffix) {
-    final String nameWithSuffix = name + suffix;
-    return new ColumnId(
-        nameTransformer.getIdentifier(nameWithSuffix),
-        name,
-        // Bigquery columns are case-insensitive, so do all our validation on the lowercased name
-        nameTransformer.getIdentifier(nameWithSuffix.toLowerCase()));
+  public ColumnId buildColumnId(final String name) {
+    String quotedName = name;
+
+    // Bigquery columns are case insensitive, so do all our validation on the lowercased name
+    String canonicalized = name.toLowerCase();
+
+    // Column names aren't allowed to start with certain strings. Prepend an underscore if this happens.
+    if (canonicalized.startsWith("_table_")
+        || canonicalized.startsWith("_file_")
+        || canonicalized.startsWith("_partition_")
+        || canonicalized.startsWith("_row_timestamp_")
+        // yes, there are two underscores here. That's intentional.
+        || canonicalized.startsWith("__root__")
+        || canonicalized.startsWith("_colidentifier_")) {
+      quotedName = "_" + quotedName;
+      canonicalized = "_" + canonicalized;
+    }
+
+    // TODO this is probably wrong
+    return new ColumnId(nameTransformer.getIdentifier(quotedName), name, canonicalized);
   }
 
-  public static StandardSQLTypeName toDialectType(final AirbyteType type) {
+  public StandardSQLTypeName toDialectType(final AirbyteType type) {
     // switch pattern-matching is still in preview at language level 17 :(
     if (type instanceof final AirbyteProtocolType p) {
       return toDialectType(p);
@@ -89,8 +79,8 @@ public class BigQuerySqlGenerator implements SqlGenerator {
       return StandardSQLTypeName.JSON;
     } else if (type instanceof UnsupportedOneOf) {
       return StandardSQLTypeName.JSON;
-    } else if (type instanceof final Union u) {
-      final AirbyteType typeWithPrecedence = u.chooseType();
+    } else if (type instanceof final OneOf o) {
+      final AirbyteType typeWithPrecedence = AirbyteTypeUtils.chooseOneOfType(o);
       final StandardSQLTypeName dialectType;
       if ((typeWithPrecedence instanceof Struct) || (typeWithPrecedence instanceof Array)) {
         dialectType = StandardSQLTypeName.JSON;
@@ -104,85 +94,52 @@ public class BigQuerySqlGenerator implements SqlGenerator {
     throw new IllegalArgumentException("Unsupported AirbyteType: " + type);
   }
 
-  private String extractAndCast(final ColumnId column, final AirbyteType airbyteType, final boolean forceSafeCast) {
-    if (airbyteType instanceof final Union u) {
-      // This is guaranteed to not be a Union, so we won't recurse infinitely
-      final AirbyteType chosenType = u.chooseType();
-      return extractAndCast(column, chosenType, forceSafeCast);
-    }
-
-    if (airbyteType instanceof Struct) {
+  private String extractAndCast(final ColumnId column, final AirbyteType airbyteType) {
+    if (airbyteType instanceof OneOf o) {
+      // This is guaranteed to not be a OneOf, so we won't recurse infinitely
+      final AirbyteType chosenType = AirbyteTypeUtils.chooseOneOfType(o);
+      return extractAndCast(column, chosenType);
+    } else if (airbyteType instanceof Struct) {
       // We need to validate that the struct is actually a struct.
       // Note that struct columns are actually nullable in two ways. For a column `foo`:
       // {foo: null} and {} are both valid, and are both written to the final table as a SQL NULL (_not_ a
       // JSON null).
-      // JSON_QUERY(JSON'{}', '$."foo"') returns a SQL null.
-      // JSON_QUERY(JSON'{"foo": null}', '$."foo"') returns a JSON null.
-      return new StringSubstitutor(Map.of("column_name", escapeColumnNameForJsonPath(column.originalName()))).replace(
+      // JSON_QUERY(JSON'{}', '$.foo') returns a SQL null.
+      // JSON_QUERY(JSON'{"foo": null}', '$.foo') returns a JSON null.
+      return new StringSubstitutor(Map.of("column_name", column.originalName())).replace(
           """
-          PARSE_JSON(CASE
-            WHEN JSON_QUERY(`_airbyte_data`, '$."${column_name}"') IS NULL
-              OR JSON_TYPE(PARSE_JSON(JSON_QUERY(`_airbyte_data`, '$."${column_name}"'), wide_number_mode=>'round')) != 'object'
+          CASE
+            WHEN JSON_QUERY(`_airbyte_data`, '$.${column_name}') IS NULL
+              OR JSON_TYPE(JSON_QUERY(`_airbyte_data`, '$.${column_name}')) != 'object'
               THEN NULL
-            ELSE JSON_QUERY(`_airbyte_data`, '$."${column_name}"')
-          END, wide_number_mode=>'round')
+            ELSE JSON_QUERY(`_airbyte_data`, '$.${column_name}')
+          END
           """);
-    }
-
-    if (airbyteType instanceof Array) {
+    } else if (airbyteType instanceof Array) {
       // Much like the Struct case above, arrays need special handling.
-      return new StringSubstitutor(Map.of("column_name", escapeColumnNameForJsonPath(column.originalName()))).replace(
+      return new StringSubstitutor(Map.of("column_name", column.originalName())).replace(
           """
-          PARSE_JSON(CASE
-            WHEN JSON_QUERY(`_airbyte_data`, '$."${column_name}"') IS NULL
-              OR JSON_TYPE(PARSE_JSON(JSON_QUERY(`_airbyte_data`, '$."${column_name}"'), wide_number_mode=>'round')) != 'array'
+          CASE
+            WHEN JSON_QUERY(`_airbyte_data`, '$.${column_name}') IS NULL
+              OR JSON_TYPE(JSON_QUERY(`_airbyte_data`, '$.${column_name}')) != 'array'
               THEN NULL
-            ELSE JSON_QUERY(`_airbyte_data`, '$."${column_name}"')
-          END, wide_number_mode=>'round')
+            ELSE JSON_QUERY(`_airbyte_data`, '$.${column_name}')
+          END
           """);
-    }
-
-    if (airbyteType instanceof UnsupportedOneOf || airbyteType == AirbyteProtocolType.UNKNOWN) {
-      // JSON_QUERY returns a SQL null if the field contains a JSON null, so we actually parse the
-      // airbyte_data to json
-      // and json_query it directly (which preserves nulls correctly).
-      return new StringSubstitutor(Map.of("column_name", escapeColumnNameForJsonPath(column.originalName()))).replace(
-          """
-          JSON_QUERY(PARSE_JSON(`_airbyte_data`, wide_number_mode=>'round'), '$."${column_name}"')
-          """);
-    }
-
-    if (airbyteType == AirbyteProtocolType.STRING) {
-      // Special case String to only use json value for type string and parse the json for others
-      // Naive json_value returns NULL for object/array values and json_query adds escaped quotes to the
-      // string.
-      return new StringSubstitutor(Map.of("column_name", escapeColumnNameForJsonPath(column.originalName()))).replace(
-          """
-          (CASE
-                WHEN JSON_QUERY(`_airbyte_data`, '$."${column_name}"') IS NULL
-                  OR JSON_TYPE(PARSE_JSON(JSON_QUERY(`_airbyte_data`, '$."${column_name}"'), wide_number_mode=>'round')) != 'string'
-                  THEN JSON_QUERY(`_airbyte_data`, '$."${column_name}"')
-              ELSE
-              JSON_VALUE(`_airbyte_data`, '$."${column_name}"')
-            END)
-          """);
-    }
-
-    final StandardSQLTypeName dialectType = toDialectType(airbyteType);
-    final var baseTyping = "JSON_VALUE(`_airbyte_data`, '$.\"" + escapeColumnNameForJsonPath(column.originalName()) + "\"')";
-    if (dialectType == StandardSQLTypeName.STRING) {
-      // json_value implicitly returns a string, so we don't need to cast it.
-      return baseTyping;
+    } else if (airbyteType instanceof UnsupportedOneOf || airbyteType == AirbyteProtocolType.UNKNOWN) {
+      // JSON_VALUE converts JSON types to native SQL types (int64, string, etc.)
+      // We use JSON_QUERY rather than JSON_VALUE so that we can extract a JSON-typed value.
+      // This is to avoid needing to convert the raw SQL type back into JSON.
+      return "JSON_QUERY(`_airbyte_data`, '$." + column.originalName() + "')";
     } else {
-      // SAFE_CAST is actually a massive performance hit, so we should skip it if we can.
-      return cast(baseTyping, dialectType.name(), forceSafeCast);
+      final StandardSQLTypeName dialectType = toDialectType(airbyteType);
+      return "SAFE_CAST(JSON_VALUE(`_airbyte_data`, '$." + column.originalName() + "') as " + dialectType.name() + ")";
     }
   }
 
-  // TODO maybe make this a BiMap and elevate this method and its inverse (toDestinationSQLType?) to
-  // the SQLGenerator?
-  public static StandardSQLTypeName toDialectType(final AirbyteProtocolType airbyteProtocolType) {
+  public StandardSQLTypeName toDialectType(final AirbyteProtocolType airbyteProtocolType) {
     return switch (airbyteProtocolType) {
+      // TODO doublecheck these
       case STRING -> StandardSQLTypeName.STRING;
       case NUMBER -> StandardSQLTypeName.NUMERIC;
       case INTEGER -> StandardSQLTypeName.INT64;
@@ -197,458 +154,311 @@ public class BigQuerySqlGenerator implements SqlGenerator {
   }
 
   @Override
-  public Sql createTable(final StreamConfig stream, final String suffix, final boolean force) {
-    final String columnDeclarations = columnsAndTypes(stream);
-    final String clusterConfig = clusteringColumns(stream).stream()
-        .map(c -> StringUtils.wrap(c, QUOTE))
-        .collect(joining(", "));
-    final String forceCreateTable = force ? "OR REPLACE" : "";
+  public String createTable(final StreamConfig stream, final String suffix) {
+    final String columnDeclarations = stream.columns().entrySet().stream()
+        .map(column -> column.getKey().name(QUOTE) + " " + toDialectType(column.getValue()).name())
+        .collect(joining(",\n"));
+    final String clusterConfig;
+    if (stream.destinationSyncMode() == DestinationSyncMode.APPEND_DEDUP) {
+      // We're doing deduping, therefore we have a primary key.
+      // Cluster on all the PK columns, and also extracted_at.
+      clusterConfig = stream.primaryKey().stream().map(columnId -> columnId.name(QUOTE)).collect(joining(",")) + ", _airbyte_extracted_at";
+    } else {
+      // Otherwise just cluser on extracted_at.
+      clusterConfig = "_airbyte_extracted_at";
+    }
 
-    return Sql.of(new StringSubstitutor(Map.of(
-        "project_id", '`' + projectId + '`',
+    return new StringSubstitutor(Map.of(
         "final_namespace", stream.id().finalNamespace(QUOTE),
-        "force_create_table", forceCreateTable,
-        "final_table_id", stream.id().finalTableId(QUOTE, suffix),
+        "final_table_id", stream.id().finalTableId(suffix, QUOTE),
         "column_declarations", columnDeclarations,
         "cluster_config", clusterConfig)).replace(
             """
-            CREATE ${force_create_table} TABLE ${project_id}.${final_table_id} (
+            CREATE SCHEMA IF NOT EXISTS ${final_namespace};
+
+            CREATE TABLE ${final_table_id} (
               _airbyte_raw_id STRING NOT NULL,
               _airbyte_extracted_at TIMESTAMP NOT NULL,
               _airbyte_meta JSON NOT NULL,
             ${column_declarations}
             )
             PARTITION BY (DATE_TRUNC(_airbyte_extracted_at, DAY))
-            CLUSTER BY ${cluster_config};
-            """));
-  }
-
-  static List<String> clusteringColumns(final StreamConfig stream) {
-    final List<String> clusterColumns = new ArrayList<>();
-    if (stream.destinationSyncMode() == DestinationSyncMode.APPEND_DEDUP) {
-      // We're doing de-duping, therefore we have a primary key.
-      // Cluster on the first 3 PK columns since BigQuery only allows up to 4 clustering columns,
-      // and we're always clustering on _airbyte_extracted_at
-      stream.primaryKey().stream().limit(3).forEach(columnId -> {
-        clusterColumns.add(columnId.name());
-      });
-    }
-    clusterColumns.add("_airbyte_extracted_at");
-    return clusterColumns;
-  }
-
-  private String columnsAndTypes(final StreamConfig stream) {
-    return stream.columns().entrySet().stream()
-        .map(column -> String.join(" ", column.getKey().name(QUOTE), toDialectType(column.getValue()).name()))
-        .collect(joining(",\n"));
+            CLUSTER BY ${cluster_config}
+            """);
   }
 
   @Override
-  public Sql prepareTablesForSoftReset(final StreamConfig stream) {
-    // Bigquery can't run DDL in a transaction, so these are separate transactions.
-    return Sql.concat(
-        // If a previous sync failed to delete the soft reset temp table (unclear why this happens),
-        // AND this sync is trying to change the clustering config, then we need to manually drop the soft
-        // reset temp table.
-        // Even though we're using CREATE OR REPLACE TABLE, bigquery will still complain about the
-        // clustering config being changed.
-        // So we explicitly drop the soft reset temp table first.
-        dropTableIfExists(stream, SOFT_RESET_SUFFIX),
-        createTable(stream, SOFT_RESET_SUFFIX, true),
-        clearLoadedAt(stream.id()));
-  }
+  public String alterTable(final StreamConfig stream,
+                           final TableDefinition existingTable) {
+    if (existingTable instanceof final StandardTableDefinition s) {
+      // TODO check if clustering/partitioning config is different from what we want, do something to
+      // handle it
+      // iirc this will depend on the stream (destination?) sync mode + cursor + pk name
+      if (s.getClustering() != null) {
 
-  public Sql dropTableIfExists(final StreamConfig stream, final String suffix) {
-    return Sql.of(new StringSubstitutor(Map.of(
-        "project_id", '`' + projectId + '`',
-        "table_id", stream.id().finalTableId(QUOTE, suffix)))
-            .replace("""
-                     DROP TABLE IF EXISTS ${project_id}.${table_id};
-                     """));
-  }
-
-  @Override
-  public Sql clearLoadedAt(final StreamId streamId) {
-    return Sql.of(new StringSubstitutor(Map.of(
-        "project_id", '`' + projectId + '`',
-        "raw_table_id", streamId.rawTableId(QUOTE)))
-            .replace("""
-                     UPDATE ${project_id}.${raw_table_id} SET _airbyte_loaded_at = NULL WHERE 1=1;
-                     """));
-  }
-
-  @Override
-  public Sql updateTable(final StreamConfig stream,
-                         final String finalSuffix,
-                         final Optional<Instant> minRawTimestamp,
-                         final boolean useExpensiveSaferCasting) {
-    final String handleNewRecords;
-    if (stream.destinationSyncMode() == DestinationSyncMode.APPEND_DEDUP) {
-      handleNewRecords = upsertNewRecords(stream, finalSuffix, useExpensiveSaferCasting, minRawTimestamp);
+      }
     } else {
-      handleNewRecords = insertNewRecords(stream, finalSuffix, useExpensiveSaferCasting, minRawTimestamp);
+      // TODO idk
     }
-    final String commitRawTable = commitRawTable(stream.id(), minRawTimestamp);
-
-    return transactionally(handleNewRecords, commitRawTable);
+    /*
+     * TODO maybe we do something like this? CREATE OR REPLACE TABLE ${final_table_id} AS ( SELECT
+     * _airbyte_raw_id, _airbyte_extracted_at, _airbyte_meta, -- cast columns when needed CAST(col1 AS
+     * new_type) AS col1, -- some columns will not change at all col2, -- new columns default to null
+     * NULL as col3 ... FROM ${final_table_id} )
+     *
+     * This has a few advantages: * bypasses the whole "you can only alter certain column types" problem
+     * * preserves column ordering
+     *
+     * But it does mean that we have to rewrite the entire table, which really sucks. But maybe that's
+     * fine, since it only happens on schema change? And it's presumably no worse than a soft reset.
+     */
+    return "";
   }
 
-  private String insertNewRecords(final StreamConfig stream,
-                                  final String finalSuffix,
-                                  final boolean forceSafeCasting,
-                                  final Optional<Instant> minRawTimestamp) {
-    final String columnList = stream.columns().keySet().stream().map(quotedColumnId -> quotedColumnId.name(QUOTE) + ",").collect(joining("\n"));
-    final String extractNewRawRecords = extractNewRawRecords(stream, forceSafeCasting, minRawTimestamp);
+  @Override
+  public String updateTable(final String finalSuffix, final StreamConfig stream) {
+    String validatePrimaryKeys = "";
+    if (stream.destinationSyncMode() == DestinationSyncMode.APPEND_DEDUP) {
+      validatePrimaryKeys = validatePrimaryKeys(stream.id(), stream.primaryKey(), stream.columns());
+    }
+    final String insertNewRecords = insertNewRecords(stream.id(), finalSuffix, stream.columns());
+    String dedupFinalTable = "";
+    String dedupRawTable = "";
+    if (stream.destinationSyncMode() == DestinationSyncMode.APPEND_DEDUP) {
+      dedupRawTable = dedupRawTable(stream.id(), finalSuffix, stream.columns());
+      // If we're in dedup mode, then we must have a cursor
+      dedupFinalTable = dedupFinalTable(stream.id(), finalSuffix, stream.primaryKey(), stream.cursor().get(), stream.columns());
+    }
+    final String commitRawTable = commitRawTable(stream.id());
 
     return new StringSubstitutor(Map.of(
-        "project_id", '`' + projectId + '`',
-        "final_table_id", stream.id().finalTableId(QUOTE, finalSuffix),
-        "column_list", columnList,
-        "extractNewRawRecords", extractNewRawRecords)).replace(
+        "validate_primary_keys", validatePrimaryKeys,
+        "insert_new_records", insertNewRecords,
+        "dedup_final_table", dedupFinalTable,
+        "dedupe_raw_table", dedupRawTable,
+        "commit_raw_table", commitRawTable)).replace(
             """
-            INSERT INTO ${project_id}.${final_table_id}
+            DECLARE missing_pk_count INT64;
+
+            BEGIN TRANSACTION;
+            ${validate_primary_keys}
+
+            ${insert_new_records}
+
+            ${dedup_final_table}
+
+            ${dedupe_raw_table}
+
+            ${commit_raw_table}
+
+            COMMIT TRANSACTION;
+            """);
+  }
+
+  @VisibleForTesting
+  String validatePrimaryKeys(final StreamId id,
+                             final List<ColumnId> primaryKeys,
+                             final LinkedHashMap<ColumnId, AirbyteType> streamColumns) {
+    final String pkNullChecks = primaryKeys.stream().map(
+        pk -> {
+          final String jsonExtract = extractAndCast(pk, streamColumns.get(pk));
+          return "AND " + jsonExtract + " IS NULL";
+        }).collect(joining("\n"));
+
+    return new StringSubstitutor(Map.of(
+        "raw_table_id", id.rawTableId(QUOTE),
+        "pk_null_checks", pkNullChecks)).replace(
+            """
+            SET missing_pk_count = (
+              SELECT COUNT(1)
+              FROM ${raw_table_id}
+              WHERE
+                `_airbyte_loaded_at` IS NULL
+                ${pk_null_checks}
+              );
+
+            IF missing_pk_count > 0 THEN
+              RAISE USING message = FORMAT("Raw table has %s rows missing a primary key", CAST(missing_pk_count AS STRING));
+            END IF;""");
+  }
+
+  @VisibleForTesting
+  String insertNewRecords(final StreamId id, final String finalSuffix, final LinkedHashMap<ColumnId, AirbyteType> streamColumns) {
+    final String columnCasts = streamColumns.entrySet().stream().map(
+        col -> extractAndCast(col.getKey(), col.getValue()) + " as " + col.getKey().name(QUOTE) + ",")
+        .collect(joining("\n"));
+    final String columnErrors = streamColumns.entrySet().stream().map(
+        col -> new StringSubstitutor(Map.of(
+            "raw_col_name", col.getKey().originalName(),
+            "col_type", toDialectType(col.getValue()).name(),
+            "json_extract", extractAndCast(col.getKey(), col.getValue()))).replace(
+                """
+                CASE
+                  WHEN (JSON_QUERY(`_airbyte_data`, '$.${raw_col_name}') IS NOT NULL)
+                    AND (JSON_TYPE(JSON_QUERY(`_airbyte_data`, '$.${raw_col_name}')) != 'null')
+                    AND (${json_extract} IS NULL)
+                    THEN ["Problem with `${raw_col_name}`"]
+                  ELSE []
+                END"""))
+        .collect(joining(",\n"));
+    final String columnList = streamColumns.keySet().stream().map(quotedColumnId -> quotedColumnId.name(QUOTE) + ",").collect(joining("\n"));
+
+    // Note that we intentionally excluded deleted records from this insert. See dedupRawRecords for an
+    // explanation of how CDC deletes work.
+    return new StringSubstitutor(Map.of(
+        "raw_table_id", id.rawTableId(QUOTE),
+        "final_table_id", id.finalTableId(finalSuffix, QUOTE),
+        "column_casts", columnCasts,
+        "column_errors", columnErrors,
+        "column_list", columnList)).replace(
+            """
+            INSERT INTO ${final_table_id}
             (
             ${column_list}
               _airbyte_meta,
               _airbyte_raw_id,
               _airbyte_extracted_at
             )
-            ${extractNewRawRecords};""");
-  }
-
-  private String upsertNewRecords(final StreamConfig stream,
-                                  final String finalSuffix,
-                                  final boolean forceSafeCasting,
-                                  final Optional<Instant> minRawTimestamp) {
-    final String pkEquivalent = stream.primaryKey().stream().map(pk -> {
-      final String quotedPk = pk.name(QUOTE);
-      // either the PKs are equal, or they're both NULL
-      return "(target_table." + quotedPk + " = new_record." + quotedPk
-          + " OR (target_table." + quotedPk + " IS NULL AND new_record." + quotedPk + " IS NULL))";
-    }).collect(joining(" AND "));
-
-    final String columnList = stream.columns().keySet().stream()
-        .map(quotedColumnId -> quotedColumnId.name(QUOTE) + ",")
-        .collect(joining("\n"));
-    final String newRecordColumnList = stream.columns().keySet().stream()
-        .map(quotedColumnId -> "new_record." + quotedColumnId.name(QUOTE) + ",")
-        .collect(joining("\n"));
-    final String extractNewRawRecords = extractNewRawRecords(stream, forceSafeCasting, minRawTimestamp);
-
-    final String cursorComparison;
-    if (stream.cursor().isPresent()) {
-      final String cursor = stream.cursor().get().name(QUOTE);
-      // Build a condition for "new_record is more recent than target_table":
-      cursorComparison =
-          // First, compare the cursors.
-          "(target_table." + cursor + " < new_record." + cursor
-          // Then, break ties with extracted_at. (also explicitly check for both new_record and final table
-          // having null cursor
-          // because NULL != NULL in SQL)
-              + " OR (target_table." + cursor + " = new_record." + cursor
-              + " AND target_table._airbyte_extracted_at < new_record._airbyte_extracted_at)"
-              + " OR (target_table." + cursor + " IS NULL AND new_record." + cursor
-              + " IS NULL AND target_table._airbyte_extracted_at < new_record._airbyte_extracted_at)"
-              // Or, if the final table has null cursor but new_record has non-null cursor, then take the new
-              // record.
-              + " OR (target_table." + cursor + " IS NULL AND new_record." + cursor + " IS NOT NULL))";
-    } else {
-      // If there's no cursor, then we just take the most-recently-emitted record
-      cursorComparison = "target_table._airbyte_extracted_at < new_record._airbyte_extracted_at";
-    }
-
-    final String cdcDeleteClause;
-    final String cdcSkipInsertClause;
-    if (stream.columns().containsKey(CDC_DELETED_AT_COLUMN)) {
-      // Execute CDC deletions if there's already a record
-      cdcDeleteClause = "WHEN MATCHED AND new_record._ab_cdc_deleted_at IS NOT NULL AND " + cursorComparison + " THEN DELETE";
-      // And skip insertion entirely if there's no matching record.
-      // (This is possible if a single T+D batch contains both an insertion and deletion for the same PK)
-      cdcSkipInsertClause = "AND new_record._ab_cdc_deleted_at IS NULL";
-    } else {
-      cdcDeleteClause = "";
-      cdcSkipInsertClause = "";
-    }
-
-    final String columnAssignments = stream.columns().keySet().stream()
-        .map(airbyteType -> {
-          final String column = airbyteType.name(QUOTE);
-          return column + " = new_record." + column + ",";
-        }).collect(joining("\n"));
-
-    return new StringSubstitutor(Map.of(
-        "project_id", '`' + projectId + '`',
-        "final_table_id", stream.id().finalTableId(QUOTE, finalSuffix),
-        "extractNewRawRecords", extractNewRawRecords,
-        "pkEquivalent", pkEquivalent,
-        "cdcDeleteClause", cdcDeleteClause,
-        "cursorComparison", cursorComparison,
-        "columnAssignments", columnAssignments,
-        "cdcSkipInsertClause", cdcSkipInsertClause,
-        "column_list", columnList,
-        "newRecordColumnList", newRecordColumnList)).replace(
-            """
-            MERGE ${project_id}.${final_table_id} target_table
-            USING (
-              ${extractNewRawRecords}
-            ) new_record
-            ON ${pkEquivalent}
-            ${cdcDeleteClause}
-            WHEN MATCHED AND ${cursorComparison} THEN UPDATE SET
-              ${columnAssignments}
-              _airbyte_meta = new_record._airbyte_meta,
-              _airbyte_raw_id = new_record._airbyte_raw_id,
-              _airbyte_extracted_at = new_record._airbyte_extracted_at
-            WHEN NOT MATCHED ${cdcSkipInsertClause} THEN INSERT (
-              ${column_list}
-              _airbyte_meta,
+            WITH intermediate_data AS (
+              SELECT
+            ${column_casts}
+              array_concat(
+            ${column_errors}
+              ) as _airbyte_cast_errors,
               _airbyte_raw_id,
               _airbyte_extracted_at
-            ) VALUES (
-              ${newRecordColumnList}
-              new_record._airbyte_meta,
-              new_record._airbyte_raw_id,
-              new_record._airbyte_extracted_at
-            );""");
-  }
-
-  /**
-   * A SQL SELECT statement that extracts new records from the raw table, casts their columns, and
-   * builds their airbyte_meta column.
-   * <p>
-   * In dedup mode: Also extracts all raw CDC deletion records (for tombstoning purposes) and dedupes
-   * the records (since we only need the most-recent record to upsert).
-   */
-  private String extractNewRawRecords(final StreamConfig stream,
-                                      final boolean forceSafeCasting,
-                                      final Optional<Instant> minRawTimestamp) {
-    final String columnCasts = stream.columns().entrySet().stream().map(
-        col -> extractAndCast(col.getKey(), col.getValue(), forceSafeCasting) + " as " + col.getKey().name(QUOTE) + ",")
-        .collect(joining("\n"));
-    final String columnErrors;
-    if (forceSafeCasting) {
-      columnErrors = "[" + stream.columns().entrySet().stream().map(
-          col -> new StringSubstitutor(Map.of(
-              "raw_col_name", escapeColumnNameForJsonPath(col.getKey().originalName()),
-              "col_type", toDialectType(col.getValue()).name(),
-              "json_extract", extractAndCast(col.getKey(), col.getValue(), true))).replace(
-                  // Explicitly parse json here. This is safe because we're not using the actual value anywhere,
-                  // and necessary because json_query
-                  """
-                  CASE
-                    WHEN (JSON_QUERY(PARSE_JSON(`_airbyte_data`, wide_number_mode=>'round'), '$."${raw_col_name}"') IS NOT NULL)
-                      AND (JSON_TYPE(JSON_QUERY(PARSE_JSON(`_airbyte_data`, wide_number_mode=>'round'), '$."${raw_col_name}"')) != 'null')
-                      AND (${json_extract} IS NULL)
-                      THEN 'Problem with `${raw_col_name}`'
-                    ELSE NULL
-                  END"""))
-          .collect(joining(",\n")) + "]";
-    } else {
-      // We're not safe casting, so any error should throw an exception and trigger the safe cast logic
-      columnErrors = "[]";
-    }
-
-    final String columnList = stream.columns().keySet().stream().map(quotedColumnId -> quotedColumnId.name(QUOTE) + ",").collect(joining("\n"));
-    final String extractedAtCondition = buildExtractedAtCondition(minRawTimestamp);
-
-    if (stream.destinationSyncMode() == DestinationSyncMode.APPEND_DEDUP) {
-      // When deduping, we need to dedup the raw records. Note the row_number() invocation in the SQL
-      // statement. Do the same extract+cast CTE + airbyte_meta construction as in non-dedup mode, but
-      // then add a row_number column so that we only take the most-recent raw record for each PK.
-
-      // We also explicitly include old CDC deletion records, which act as tombstones to correctly delete
-      // out-of-order records.
-      String cdcConditionalOrIncludeStatement = "";
-      if (stream.columns().containsKey(CDC_DELETED_AT_COLUMN)) {
-        cdcConditionalOrIncludeStatement = """
-                                           OR (
-                                             _airbyte_loaded_at IS NOT NULL
-                                             AND JSON_VALUE(`_airbyte_data`, '$._ab_cdc_deleted_at') IS NOT NULL
-                                           )
-                                           """;
-      }
-
-      final String pkList = stream.primaryKey().stream().map(columnId -> columnId.name(QUOTE)).collect(joining(","));
-      final String cursorOrderClause = stream.cursor()
-          .map(cursorId -> cursorId.name(QUOTE) + " DESC NULLS LAST,")
-          .orElse("");
-
-      return new StringSubstitutor(Map.of(
-          "project_id", '`' + projectId + '`',
-          "raw_table_id", stream.id().rawTableId(QUOTE),
-          "column_casts", columnCasts,
-          "column_errors", columnErrors,
-          "cdcConditionalOrIncludeStatement", cdcConditionalOrIncludeStatement,
-          "extractedAtCondition", extractedAtCondition,
-          "column_list", columnList,
-          "pk_list", pkList,
-          "cursor_order_clause", cursorOrderClause)).replace(
-              """
-              WITH intermediate_data AS (
-                SELECT
-              ${column_casts}
-                ${column_errors} AS column_errors,
-                _airbyte_raw_id,
-                _airbyte_extracted_at
-                FROM ${project_id}.${raw_table_id}
-                WHERE (
-                    _airbyte_loaded_at IS NULL
-                    ${cdcConditionalOrIncludeStatement}
-                  ) ${extractedAtCondition}
-              ), new_records AS (
-                SELECT
-                ${column_list}
-                  to_json(struct(COALESCE((SELECT ARRAY_AGG(unnested_column_errors IGNORE NULLS) FROM UNNEST(column_errors) unnested_column_errors), []) AS errors)) AS _airbyte_meta,
-                  _airbyte_raw_id,
-                  _airbyte_extracted_at
-                FROM intermediate_data
-              ), numbered_rows AS (
-                SELECT *, row_number() OVER (
-                  PARTITION BY ${pk_list} ORDER BY ${cursor_order_clause} `_airbyte_extracted_at` DESC
-                ) AS row_number
-                FROM new_records
-              )
-              SELECT ${column_list} _airbyte_meta, _airbyte_raw_id, _airbyte_extracted_at
-              FROM numbered_rows
-              WHERE row_number = 1""");
-    } else {
-      // When not deduplicating, we just need to handle type casting.
-      // Extract+cast the not-yet-loaded records in a CTE, then select that CTE and build airbyte_meta.
-
-      return new StringSubstitutor(Map.of(
-          "project_id", '`' + projectId + '`',
-          "raw_table_id", stream.id().rawTableId(QUOTE),
-          "column_casts", columnCasts,
-          "column_errors", columnErrors,
-          "extractedAtCondition", extractedAtCondition,
-          "column_list", columnList)).replace(
-              """
-              WITH intermediate_data AS (
-                SELECT
-              ${column_casts}
-                ${column_errors} AS column_errors,
-                _airbyte_raw_id,
-                _airbyte_extracted_at
-                FROM ${project_id}.${raw_table_id}
-                WHERE
-                  _airbyte_loaded_at IS NULL
-                  ${extractedAtCondition}
-              )
-              SELECT
-              ${column_list}
-                to_json(struct(COALESCE((SELECT ARRAY_AGG(unnested_column_errors IGNORE NULLS) FROM UNNEST(column_errors) unnested_column_errors), []) AS errors)) AS _airbyte_meta,
-                _airbyte_raw_id,
-                _airbyte_extracted_at
-              FROM intermediate_data""");
-    }
-  }
-
-  private static String buildExtractedAtCondition(final Optional<Instant> minRawTimestamp) {
-    return minRawTimestamp
-        .map(ts -> " AND _airbyte_extracted_at > '" + ts + "'")
-        .orElse("");
+              FROM ${raw_table_id}
+              WHERE
+                _airbyte_loaded_at IS NULL
+                AND (
+                  JSON_QUERY(`_airbyte_data`, '$._ab_cdc_deleted_at') IS NULL
+                  OR JSON_TYPE(JSON_QUERY(`_airbyte_data`, '$._ab_cdc_deleted_at')) = 'null'
+                )
+            )
+            SELECT
+            ${column_list}
+              to_json(struct(_airbyte_cast_errors AS errors)) AS _airbyte_meta,
+              _airbyte_raw_id,
+              _airbyte_extracted_at
+            FROM intermediate_data;""");
   }
 
   @VisibleForTesting
-  String commitRawTable(final StreamId id, final Optional<Instant> minRawTimestamp) {
+  String dedupFinalTable(final StreamId id,
+                         final String finalSuffix,
+                         final List<ColumnId> primaryKey,
+                         final ColumnId cursor,
+                         final LinkedHashMap<ColumnId, AirbyteType> streamColumns) {
+    final String pkList = primaryKey.stream().map(columnId -> columnId.name(QUOTE)).collect(joining(","));
+    final String pkCastList = streamColumns.entrySet().stream()
+        .filter(e -> primaryKey.contains(e.getKey()))
+        .map(e -> extractAndCast(e.getKey(), e.getValue()))
+        .collect(joining(",\n "));
+    final String cursorCast = extractAndCast(cursor, streamColumns.get(cursor));
+
+    // See dedupRawTable for an explanation of why we delete records using the raw data rather than the
+    // final table's _ab_cdc_deleted_at column.
     return new StringSubstitutor(Map.of(
-        "project_id", '`' + projectId + '`',
         "raw_table_id", id.rawTableId(QUOTE),
-        "extractedAtCondition", buildExtractedAtCondition(minRawTimestamp))).replace(
+        "final_table_id", id.finalTableId(finalSuffix, QUOTE),
+        "pk_list", pkList,
+        "pk_cast_list", pkCastList,
+        "cursor_name", cursor.name(QUOTE),
+        "cursor_cast", cursorCast)).replace(
             """
-            UPDATE ${project_id}.${raw_table_id}
+            DELETE FROM ${final_table_id}
+            WHERE
+              `_airbyte_raw_id` IN (
+                SELECT `_airbyte_raw_id` FROM (
+                  SELECT `_airbyte_raw_id`, row_number() OVER (
+                    PARTITION BY ${pk_list} ORDER BY ${cursor_name} DESC, `_airbyte_extracted_at` DESC
+                  ) as row_number FROM ${final_table_id}
+                )
+                WHERE row_number != 1
+              )
+              OR (
+                ${pk_list} IN (
+                  SELECT (
+            ${pk_cast_list}
+                  )
+                  FROM ${raw_table_id}
+                  WHERE
+                    JSON_QUERY(`_airbyte_data`, '$._ab_cdc_deleted_at') IS NOT NULL
+                    AND JSON_TYPE(JSON_QUERY(`_airbyte_data`, '$._ab_cdc_deleted_at')) != 'null'
+                    AND ${cursor_name} < ${cursor_cast}
+                )
+              );""");
+  }
+
+  @VisibleForTesting
+  String dedupRawTable(final StreamId id, final String finalSuffix, LinkedHashMap<ColumnId, AirbyteType> streamColumns) {
+    /*
+     * Note that we need to keep the deletion raw records because of how async syncs work. Consider this
+     * sequence of source events: 1. Insert record id=1 2. Update record id=1 3. Delete record id=1
+     *
+     * It's possible for the destination to receive them out of order, e.g.: 1. Insert 2. Delete 3.
+     * Update
+     *
+     * We can generally resolve this using the cursor column (e.g. multiple updates in the wrong order).
+     * However, deletions are special because we propagate them as hard deletes to the final table. As a
+     * result, we need to keep the deletion in the raw table, so that a late-arriving update doesn't
+     * incorrectly reinsert the final record.
+     */
+    String cdcDeletedAtClause;
+    if (streamColumns.containsKey(CDC_DELETED_AT_COLUMN)) {
+      cdcDeletedAtClause = """
+                           AND (
+                             JSON_QUERY(`_airbyte_data`, '$._ab_cdc_deleted_at') IS NULL
+                             OR JSON_TYPE(JSON_QUERY(`_airbyte_data`, '$._ab_cdc_deleted_at')) = 'null'
+                           )
+                           """;
+    } else {
+      cdcDeletedAtClause = "";
+    }
+
+    return new StringSubstitutor(Map.of(
+        "raw_table_id", id.rawTableId(QUOTE),
+        "final_table_id", id.finalTableId(finalSuffix, QUOTE),
+        "cdc_deleted_at_clause", cdcDeletedAtClause)).replace(
+            // Note that this leaves _all_ deletion records in the raw table. We _could_ clear them out, but it
+            // would be painful,
+            // and it only matters in a few edge cases.
+            """
+            DELETE FROM
+              ${raw_table_id}
+            WHERE
+              `_airbyte_raw_id` NOT IN (
+                SELECT `_airbyte_raw_id` FROM ${final_table_id}
+              )
+              ${cdc_deleted_at_clause}
+            ;""");
+  }
+
+  @VisibleForTesting
+  String commitRawTable(final StreamId id) {
+    return new StringSubstitutor(Map.of(
+        "raw_table_id", id.rawTableId(QUOTE))).replace(
+            """
+            UPDATE ${raw_table_id}
             SET `_airbyte_loaded_at` = CURRENT_TIMESTAMP()
             WHERE `_airbyte_loaded_at` IS NULL
-              ${extractedAtCondition}
             ;""");
   }
 
   @Override
-  public Sql overwriteFinalTable(final StreamId streamId, final String finalSuffix) {
-    final StringSubstitutor substitutor = new StringSubstitutor(Map.of(
-        "project_id", '`' + projectId + '`',
-        "final_table_id", streamId.finalTableId(QUOTE),
-        "tmp_final_table", streamId.finalTableId(QUOTE, finalSuffix),
-        "real_final_table", streamId.finalName(QUOTE)));
-    return separately(
-        substitutor.replace("DROP TABLE IF EXISTS ${project_id}.${final_table_id};"),
-        substitutor.replace("ALTER TABLE ${project_id}.${tmp_final_table} RENAME TO ${real_final_table};"));
-  }
-
-  private String wrapAndQuote(final String namespace, final String tableName) {
-    return Stream.of(namespace, tableName)
-        .map(part -> StringUtils.wrap(part, QUOTE))
-        .collect(joining("."));
-  }
-
-  @Override
-  public Sql createSchema(final String schema) {
-    return Sql.of(new StringSubstitutor(Map.of("schema", StringUtils.wrap(schema, QUOTE),
-        "project_id", StringUtils.wrap(projectId, QUOTE),
-        "dataset_location", datasetLocation))
-            .replace("CREATE SCHEMA IF NOT EXISTS ${project_id}.${schema} OPTIONS(location=\"${dataset_location}\");"));
-  }
-
-  @Override
-  public Sql migrateFromV1toV2(final StreamId streamId, final String namespace, final String tableName) {
-    return Sql.of(new StringSubstitutor(Map.of(
-        "project_id", '`' + projectId + '`',
-        "v2_raw_table", streamId.rawTableId(QUOTE),
-        "v1_raw_table", wrapAndQuote(namespace, tableName))).replace(
-            """
-            CREATE OR REPLACE TABLE ${project_id}.${v2_raw_table} (
-              _airbyte_raw_id STRING,
-              _airbyte_data STRING,
-              _airbyte_extracted_at TIMESTAMP,
-              _airbyte_loaded_at TIMESTAMP
-            )
-            PARTITION BY DATE(_airbyte_extracted_at)
-            CLUSTER BY _airbyte_extracted_at
-            AS (
-                SELECT
-                    _airbyte_ab_id AS _airbyte_raw_id,
-                    _airbyte_data AS _airbyte_data,
-                    _airbyte_emitted_at AS _airbyte_extracted_at,
-                    CAST(NULL AS TIMESTAMP) AS _airbyte_loaded_at
-                FROM ${project_id}.${v1_raw_table}
-            );
-            """));
-  }
-
-  /**
-   * Does two things: escape single quotes (for use inside sql string literals),and escape double
-   * quotes (for use inside JSON paths). For example, if a column name is foo'bar"baz, then we want to
-   * end up with something like {@code SELECT JSON_QUERY(..., '$."foo\'bar\\"baz"')}. Note the
-   * single-backslash for single-quotes (needed for SQL) and the double-backslash for double-quotes
-   * (needed for JSON path).
-   */
-  private String escapeColumnNameForJsonPath(final String stringContents) {
-    // This is not a place of honor.
-    return stringContents
-        // Consider the JSON blob {"foo\\bar": 42}.
-        // This is an object with key foo\bar.
-        // The JSONPath for this is (something like...?) $."foo\\bar" (i.e. 2 backslashes).
-        // TODO is that jsonpath correct?
-        // When we represent that path as a SQL string, the backslashes are doubled (to 4): '$."foo\\\\bar"'
-        // And we're writing that in a Java string, so we have to type out 8 backslashes:
-        // "'$.\"foo\\\\\\\\bar\"'"
-        .replace("\\", "\\\\\\\\")
-        // Similar situation here:
-        // a literal " needs to be \" in a JSONPath: $."foo\"bar"
-        // which is \\" in a SQL string: '$."foo\\"bar"'
-        // The backslashes become \\\\ in java, and the quote becomes \": "'$.\"foo\\\\\"bar\"'"
-        .replace("\"", "\\\\\"")
-        // Here we're escaping a SQL string, so we only need a single backslash (which is 2, beacuse Java).
-        .replace("'", "\\'");
-  }
-
-  private static String cast(final String content, final String asType, final boolean useSafeCast) {
-    final var open = useSafeCast ? "SAFE_CAST(" : "CAST(";
-    return wrap(open, content + " as " + asType, ")");
-  }
-
-  private static String wrap(final String open, final String content, final String close) {
-    return open + content + close;
+  public Optional<String> overwriteFinalTable(final String finalSuffix, final StreamConfig stream) {
+    if (stream.destinationSyncMode() == DestinationSyncMode.OVERWRITE && finalSuffix.length() > 0) {
+      return Optional.of(new StringSubstitutor(Map.of(
+          "final_table_id", stream.id().finalTableId(QUOTE),
+          "tmp_final_table", stream.id().finalTableId(finalSuffix, QUOTE),
+          "real_final_table", stream.id().finalName(QUOTE))).replace(
+              """
+              DROP TABLE IF EXISTS ${final_table_id};
+              ALTER TABLE ${tmp_final_table} RENAME TO ${real_final_table};
+              """));
+    } else {
+      return Optional.empty();
+    }
   }
 
 }

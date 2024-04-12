@@ -54,14 +54,6 @@
         },
         "method_type": {
           "type": ["null", "string"]
-        },
-        "min_delivery_date_time": {
-          "type": ["null", "string"],
-          "format": "date-time"
-        },
-        "max_delivery_date_time": {
-          "type": ["null", "string"],
-          "format": "date-time"
         }
       }
     },
@@ -107,7 +99,7 @@
           "shop_id": {
             "type": ["null", "integer"]
           },
-          "fulfillment_order_id": {
+          "fullfillment_order_id": {
             "type": ["null", "integer"]
           },
           "line_item_id": {
@@ -143,15 +135,7 @@
     "supported_actions": {
       "type": ["null", "array"],
       "items": {
-        "type": ["null", "object"],
-        "properties": {
-          "action": {
-            "type": ["null", "string"]
-          },
-          "external_url": {
-            "type": ["null", "string"]
-          }
-        }
+        "type": ["null", "string"]
       }
     },
     "merchant_requests": {
@@ -159,9 +143,6 @@
       "items": {
         "type": ["null", "object"],
         "properties": {
-          "id": {
-            "type": ["null", "integer"]
-          },
           "message": {
             "type": ["null", "string"]
           },
@@ -169,13 +150,7 @@
             "type": ["null", "string"]
           },
           "request_options": {
-            "type": ["null", "object"],
-            "additionalProperties": true,
-            "properties": {
-              "notify_customer": {
-                "type": ["null", "boolean"]
-              }
-            }
+            "type": ["null", "object"]
           }
         }
       }
@@ -213,17 +188,6 @@
       }
     },
     "shop_url": {
-      "type": ["null", "string"]
-    },
-    "created_at": {
-      "type": ["null", "string"],
-      "format": "date-time"
-    },
-    "updated_at": {
-      "type": ["null", "string"],
-      "format": "date-time"
-    },
-    "admin_graphql_api_id": {
       "type": ["null", "string"]
     }
   }

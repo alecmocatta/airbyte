@@ -6,7 +6,7 @@ package io.airbyte.integrations.destination.bigquery.uploader.config;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.cloud.bigquery.BigQuery;
-import io.airbyte.integrations.base.destination.typing_deduping.StreamConfig;
+import io.airbyte.integrations.base.destination.typing_deduping.CatalogParser.StreamConfig;
 import io.airbyte.integrations.destination.bigquery.BigQueryUtils;
 import io.airbyte.integrations.destination.bigquery.UploadingMethod;
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter;
@@ -31,6 +31,7 @@ public class UploaderConfig {
    */
   private StreamConfig parsedStream;
   private String targetTableName;
+  private String tmpTableName;
   private BigQuery bigQuery;
   private Map<UploaderType, BigQueryRecordFormatter> formatterMap;
   private boolean isDefaultAirbyteTmpSchema;
@@ -40,7 +41,7 @@ public class UploaderConfig {
   }
 
   public UploaderType getUploaderType() {
-    return (isGcsUploadingMode() ? UploaderType.CSV : UploaderType.STANDARD);
+    return (isGcsUploadingMode() ? UploaderType.AVRO : UploaderType.STANDARD);
   }
 
   public BigQueryRecordFormatter getFormatter() {
