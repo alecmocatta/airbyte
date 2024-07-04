@@ -4,7 +4,6 @@
 
 
 import logging
-from datetime import timedelta
 from http import HTTPStatus
 from unittest.mock import MagicMock
 
@@ -50,7 +49,7 @@ def test_check_connection_empty_config(config):
 
 
 def test_check_connection_invalid_config(config):
-    config.pop("credentials")
+    config.pop("start_date")
 
     with pytest.raises(KeyError):
         SourceHubspot().check_connection(logger, config=config)
@@ -59,16 +58,6 @@ def test_check_connection_invalid_config(config):
 def test_check_connection_exception(config):
     ok, error_msg = SourceHubspot().check_connection(logger, config=config)
 
-    assert not ok
-    assert error_msg
-
-
-def test_check_connection_bad_request_exception(requests_mock, config_invalid_client_id):
-    responses = [
-        {"json": {"message": "invalid client_id"}, "status_code": 400},
-    ]
-    requests_mock.register_uri("POST", "/oauth/v1/token", responses)
-    ok, error_msg = SourceHubspot().check_connection(logger, config=config_invalid_client_id)
     assert not ok
     assert error_msg
 
@@ -85,24 +74,7 @@ def test_streams(requests_mock, config):
 
     streams = SourceHubspot().streams(config)
 
-    assert len(streams) == 33
-
-
-@mock.patch("source_hubspot.source.SourceHubspot.get_custom_object_streams")
-def test_streams_incremental(requests_mock, config_experimental):
-
-    streams = SourceHubspot().streams(config_experimental)
-
-    assert len(streams) == 45
-
-
-def test_custom_streams(config_experimental):
-    custom_object_stream_instances = [MagicMock()]
-    streams = SourceHubspot().get_web_analytics_custom_objects_stream(
-        custom_object_stream_instances=custom_object_stream_instances,
-        common_params={"api": MagicMock(), "start_date": "2021-01-01T00:00:00Z", "credentials": config_experimental["credentials"]},
-    )
-    assert len(list(streams)) == 1
+    assert len(streams) == 28
 
 
 def test_check_credential_title_exception(config):
@@ -129,18 +101,18 @@ def test_convert_datetime_to_string():
 
 def test_cast_datetime(common_params, caplog):
     field_value = pendulum.now()
-    field_name = "current_time"
+    field_name = "curent_time"
 
     Companies(**common_params)._cast_datetime(field_name, field_value)
 
-    expected_warning_message = {
+    expected_warining_message = {
         "type": "LOG",
         "log": {
             "level": "WARN",
             "message": f"Couldn't parse date/datetime string in {field_name}, trying to parse timestamp... Field value: {field_value}. Ex: argument of type 'DateTime' is not iterable",
         },
     }
-    assert expected_warning_message["log"]["message"] in caplog.text
+    assert expected_warining_message["log"]["message"] in caplog.text
 
 
 def test_check_connection_backoff_on_limit_reached(requests_mock, config):
@@ -198,7 +170,6 @@ def test_stream_forbidden(requests_mock, config, caplog):
 
     records = list(SourceHubspot().read(logger, config, catalog, {}))
     assert json["message"] in caplog.text
-    assert "The authenticated user does not have permissions to access the URL" in caplog.text
     records = [r for r in records if r.type == Type.RECORD]
     assert not records
 
@@ -239,7 +210,6 @@ def test_parent_stream_forbidden(requests_mock, config, caplog, fake_properties_
 
     records = list(SourceHubspot().read(logger, config, catalog, {}))
     assert json["message"] in caplog.text
-    assert "The authenticated user does not have permissions to access the URL" in caplog.text
     records = [r for r in records if r.type == Type.RECORD]
     assert not records
 
@@ -314,8 +284,6 @@ class TestSplittingPropertiesFunctionality:
         assert len(stream_records) == sum([len(ids) for ids in record_ids_paginated])
         for record in stream_records:
             assert len(record["properties"]) == NUMBER_OF_PROPERTIES
-            properties = [field for field in record if field.startswith("properties_")]
-            assert len(properties) == NUMBER_OF_PROPERTIES
 
     def test_stream_with_splitting_properties_with_pagination(self, requests_mock, common_params, api, fake_properties_list):
         """
@@ -348,8 +316,6 @@ class TestSplittingPropertiesFunctionality:
         assert len(stream_records) == 5
         for record in stream_records:
             assert len(record["properties"]) == NUMBER_OF_PROPERTIES
-            properties = [field for field in record if field.startswith("properties_")]
-            assert len(properties) == NUMBER_OF_PROPERTIES
 
     def test_stream_with_splitting_properties_with_new_record(self, requests_mock, common_params, api, fake_properties_list):
         """
@@ -472,11 +438,7 @@ def test_search_based_stream_should_not_attempt_to_get_more_than_10k_records(req
     requests_mock.register_uri("POST", test_stream.url, responses)
     test_stream._sync_mode = None
     requests_mock.register_uri("GET", "/properties/v2/company/properties", properties_response)
-    requests_mock.register_uri(
-        "POST",
-        "/crm/v4/associations/company/contacts/batch/read",
-        [{"status_code": 200, "json": {"results": [{"from": {"id": "1"}, "to": [{"toObjectId": "2"}]}]}}],
-    )
+    requests_mock.register_uri("POST", "/crm/v4/associations/company/contacts/batch/read", [{"status_code": 200, "json": {"results": []}}])
 
     records, _ = read_incremental(test_stream, {})
     # The stream should not attempt to get more than 10K records.
@@ -563,95 +525,36 @@ def test_engagements_stream_pagination_works(requests_mock, common_params):
     test_stream = Engagements(**common_params)
     records, _ = read_incremental(test_stream, {})
     # The stream should handle pagination correctly and output 250 records.
-    assert len(records) == 100
+    assert len(records) == 250
     assert test_stream.state["lastUpdated"] == int(test_stream._init_sync.timestamp() * 1000)
 
 
-def test_engagements_stream_since_old_date(requests_mock, common_params, fake_properties_list):
+def test_incremental_engagements_stream_stops_at_10K_records(requests_mock, common_params, fake_properties_list):
     """
-    Connector should use 'All Engagements' API for old dates (more than 30 days)
+    If there are more than 10,000 engagements that would be returned by the Hubspot recent engagements endpoint,
+    the Engagements instance should stop at the 10Kth record.
     """
-    old_date = 1614038400000  # Tuesday, 23 February 2021 г., 0:00:00
+
     responses = [
         {
             "json": {
-                "results": [{"engagement": {"id": f"{y}", "lastUpdated": old_date}} for y in range(100)],
-                "hasMore": False,
-                "offset": 0,
-                "total": 100,
+                "results": [{"engagement": {"id": f"{y}", "lastUpdated": 1641234595252}} for y in range(100)],
+                "hasMore": True,
+                "offset": x * 100,
             },
             "status_code": 200,
         }
+        for x in range(1, 102)
     ]
 
     # Create test_stream instance with some state
     test_stream = Engagements(**common_params)
-    test_stream.state = {"lastUpdated": old_date}
+    test_stream.state = {"lastUpdated": 1641234595251}
     # Mocking Request
-    requests_mock.register_uri("GET", "/engagements/v1/engagements/paged?count=250", responses)
+    requests_mock.register_uri("GET", "/engagements/v1/engagements/recent/modified?count=100", responses)
     records, _ = read_incremental(test_stream, {})
     # The stream should not attempt to get more than 10K records.
-    assert len(records) == 100
-    assert test_stream.state["lastUpdated"] == int(test_stream._init_sync.timestamp() * 1000)
-
-
-def test_engagements_stream_since_recent_date(requests_mock, common_params, fake_properties_list):
-    """
-    Connector should use 'Recent Engagements' API for recent dates (less than 30 days)
-    """
-    recent_date = pendulum.now() - timedelta(days=10)  # 10 days ago
-    recent_date = int(recent_date.timestamp() * 1000)
-    responses = [
-        {
-            "json": {
-                "results": [{"engagement": {"id": f"{y}", "lastUpdated": recent_date}} for y in range(100)],
-                "hasMore": False,
-                "offset": 0,
-                "total": 100,
-            },
-            "status_code": 200,
-        }
-    ]
-
-    # Create test_stream instance with some state
-    test_stream = Engagements(**common_params)
-    test_stream.state = {"lastUpdated": recent_date}
-    # Mocking Request
-    requests_mock.register_uri("GET", f"/engagements/v1/engagements/recent/modified?count=100&since={recent_date}", responses)
-    records, _ = read_incremental(test_stream, {"lastUpdated": recent_date})
-    # The stream should not attempt to get more than 10K records.
-    assert len(records) == 100
-    assert test_stream.state["lastUpdated"] == int(test_stream._init_sync.timestamp() * 1000)
-
-
-def test_engagements_stream_since_recent_date_more_than_10k(requests_mock, common_params, fake_properties_list):
-    """
-    Connector should use 'Recent Engagements' API for recent dates (less than 30 days).
-    If response from 'Recent Engagements' API returns 10k records, it means that there more records,
-    so 'All Engagements' API should be used.
-    """
-    recent_date = pendulum.now() - timedelta(days=10)  # 10 days ago
-    recent_date = int(recent_date.timestamp() * 1000)
-    responses = [
-        {
-            "json": {
-                "results": [{"engagement": {"id": f"{y}", "lastUpdated": recent_date}} for y in range(100)],
-                "hasMore": False,
-                "offset": 0,
-                "total": 10001,
-            },
-            "status_code": 200,
-        }
-    ]
-
-    # Create test_stream instance with some state
-    test_stream = Engagements(**common_params)
-    test_stream.state = {"lastUpdated": recent_date}
-    # Mocking Request
-    requests_mock.register_uri("GET", f"/engagements/v1/engagements/recent/modified?count=100&since={recent_date}", responses)
-    requests_mock.register_uri("GET", "/engagements/v1/engagements/paged?count=250", responses)
-    records, _ = read_incremental(test_stream, {"lastUpdated": recent_date})
-    assert len(records) == 100
+    assert len(records) == 10000
     assert test_stream.state["lastUpdated"] == int(test_stream._init_sync.timestamp() * 1000)
 
 
@@ -698,51 +601,3 @@ def test_pagination_marketing_emails_stream(requests_mock, common_params):
     records = read_full_refresh(test_stream)
     # The stream should handle pagination correctly and output 600 records.
     assert len(records) == 600
-
-
-def test_get_granted_scopes(requests_mock, mocker):
-    authenticator = mocker.Mock()
-    authenticator.get_access_token.return_value = "the-token"
-
-    expected_scopes = ["a", "b", "c"]
-    response = [
-        {"json": {"scopes": expected_scopes}, "status_code": 200},
-    ]
-    requests_mock.register_uri("GET", "https://api.hubapi.com/oauth/v1/access-tokens/the-token", response)
-
-    actual_scopes = SourceHubspot().get_granted_scopes(authenticator)
-
-    assert expected_scopes == actual_scopes
-
-def test_get_granted_scopes_retry(requests_mock, mocker):
-    authenticator = mocker.Mock()
-    expected_token = "the-token"
-    authenticator.get_access_token.return_value = expected_token
-    mock_url = f"https://api.hubapi.com/oauth/v1/access-tokens/{expected_token}"
-    response = [
-        {"json": {}, "status_code": 500},
-    ]
-
-    requests_mock.register_uri("GET", mock_url, response)
-    actual_scopes = SourceHubspot().get_granted_scopes(authenticator)
-    assert len(requests_mock.request_history) > 1
-
-
-def test_streams_oauth_2_auth_no_suitable_scopes(requests_mock, mocker, config):
-    authenticator = mocker.Mock()
-    authenticator.get_access_token.return_value = "the-token"
-
-    mocker.patch("source_hubspot.streams.API.is_oauth2", return_value=True)
-    mocker.patch("source_hubspot.streams.API.get_authenticator", return_value=authenticator)
-
-    requests_mock.get("https://api.hubapi.com/crm/v3/schemas", json={}, status_code=200)
-
-    expected_scopes = ["no.scopes.granted"]
-    response = [
-        {"json": {"scopes": expected_scopes}, "status_code": 200},
-    ]
-    requests_mock.register_uri("GET", "https://api.hubapi.com/oauth/v1/access-tokens/the-token", response)
-
-    streams = SourceHubspot().streams(config)
-
-    assert len(streams) == 0

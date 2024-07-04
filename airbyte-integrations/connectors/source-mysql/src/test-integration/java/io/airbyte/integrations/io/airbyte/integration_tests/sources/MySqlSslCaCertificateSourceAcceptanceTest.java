@@ -4,30 +4,24 @@
 
 package io.airbyte.integrations.io.airbyte.integration_tests.sources;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.ImmutableMap;
-import io.airbyte.cdk.db.jdbc.JdbcUtils;
-import io.airbyte.integrations.source.mysql.MySQLTestDatabase.ContainerModifier;
-import org.apache.commons.lang3.ArrayUtils;
+import io.airbyte.db.MySqlUtils;
+import io.airbyte.db.jdbc.JdbcUtils;
+import java.io.IOException;
 
-public class MySqlSslCaCertificateSourceAcceptanceTest extends MySqlSourceAcceptanceTest {
-
-  private static final String PASSWORD = "Passw0rd";
+public class MySqlSslCaCertificateSourceAcceptanceTest extends AbstractMySqlSslCertificateSourceAcceptanceTest {
 
   @Override
-  protected ContainerModifier[] getContainerModifiers() {
-    return ArrayUtils.toArray(ContainerModifier.ROOT_AND_SERVER_CERTIFICATES);
+  public MySqlUtils.Certificate getCertificates() throws IOException, InterruptedException {
+    return MySqlUtils.getCertificate(container, false);
   }
 
   @Override
-  protected JsonNode getConfig() {
-    return testdb.integrationTestConfigBuilder()
-        .withStandardReplication()
-        .withSsl(ImmutableMap.builder()
-            .put(JdbcUtils.MODE_KEY, "verify_ca")
-            .put("ca_certificate", testdb.getCaCertificate())
-            .put("client_key_password", PASSWORD)
-            .build())
+  public ImmutableMap getSslConfig() {
+    return ImmutableMap.builder()
+        .put(JdbcUtils.MODE_KEY, "verify_ca")
+        .put("ca_certificate", certs.getCaCertificate())
+        .put("client_key_password", PASSWORD)
         .build();
   }
 

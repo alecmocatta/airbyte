@@ -3,7 +3,11 @@
 #
 
 
-from source_gcs.run import run
+import sys
+
+from airbyte_cdk.entrypoint import launch
+from source_gcs import SourceGCS
 
 if __name__ == "__main__":
-    run()
+    source = SourceGCS()
+    launch(source, sys.argv[1:])
