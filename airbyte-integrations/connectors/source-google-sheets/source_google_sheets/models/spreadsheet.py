@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import List, Optional
 
-from pydantic.v1 import BaseModel, Extra
+from pydantic import BaseModel, Extra
 
 
 class SpreadsheetProperties(BaseModel):

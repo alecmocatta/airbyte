@@ -3,25 +3,34 @@
 #
 
 import calendar
+import functools
 import logging
 import re
+import time
 from abc import ABC
-from datetime import datetime
-from typing import Any, Callable, Iterable, List, Mapping, MutableMapping, Optional, Union
-from urllib.parse import parse_qsl, urlparse
+from collections import deque
+from concurrent.futures import Future, ProcessPoolExecutor
+from datetime import datetime, timedelta
+from functools import partial
+from math import ceil
+from pickle import PickleError, dumps
+from typing import Any, Iterable, List, Mapping, MutableMapping, Optional, Union
+from urllib.parse import parse_qsl, urljoin, urlparse
 
 import pendulum
 import pytz
 import requests
-from airbyte_cdk import BackoffStrategy
-from airbyte_cdk.models import FailureType, SyncMode
-from airbyte_cdk.sources.streams.core import StreamData, package_name_from_class
-from airbyte_cdk.sources.streams.http import HttpStream, HttpSubStream
-from airbyte_cdk.sources.streams.http.error_handlers import ErrorHandler, ErrorResolution, HttpStatusErrorHandler, ResponseAction
-from airbyte_cdk.sources.streams.http.error_handlers.default_error_mapping import DEFAULT_ERROR_MAPPING
-from airbyte_cdk.sources.utils.schema_helpers import ResourceSchemaLoader
+from airbyte_cdk.models import SyncMode
+from airbyte_cdk.sources.streams.availability_strategy import AvailabilityStrategy
+from airbyte_cdk.sources.streams.http import HttpStream
+from airbyte_cdk.sources.streams.http.auth.core import HttpAuthenticator
+from airbyte_cdk.sources.streams.http.availability_strategy import HttpAvailabilityStrategy
+from airbyte_cdk.sources.streams.http.exceptions import DefaultBackoffException
+from airbyte_cdk.sources.streams.http.rate_limiting import TRANSIENT_EXCEPTIONS
 from airbyte_cdk.sources.utils.transform import TransformConfig, TypeTransformer
-from airbyte_cdk.utils import AirbyteTracedException
+from requests.auth import AuthBase
+from requests_futures.sessions import PICKLE_ERROR, FuturesSession
+from source_zendesk_support.ZendeskSupportAvailabilityStrategy import ZendeskSupportAvailabilityStrategy
 
 DATETIME_FORMAT: str = "%Y-%m-%dT%H:%M:%SZ"
 LAST_END_TIME_KEY: str = "_last_end_time"
@@ -29,9 +38,34 @@ END_OF_STREAM_KEY: str = "end_of_stream"
 
 logger = logging.getLogger("airbyte")
 
+# For some streams, multiple http requests are running at the same time for performance reasons.
+# However, it may result in hitting the rate limit, therefore subsequent requests have to be made after a pause.
+# The idea is to sustain a pause once and continue making multiple requests at a time.
+# A single `retry_at` variable is introduced here, which prevents us from duplicate sleeping in the main thread
+# before each request is made as it used to be in prior versions.
+# It acts like a global counter - increased each time a 429 status is met
+# only if it is greater than the current value. On the other hand, no request may be made before this moment.
+# Because the requests are made in parallel, time.sleep will be called in parallel as well.
+# This is possible because it is a point in time, not timedelta.
+retry_at: Optional[datetime] = None
+
+
+def sleep_before_executing(sleep_time: float):
+    def wrapper(function):
+        @functools.wraps(function)
+        def inner(*args, **kwargs):
+            logger.info(f"Sleeping {sleep_time} seconds before next request")
+            time.sleep(int(sleep_time))
+            result = function(*args, **kwargs)
+            return result, datetime.utcnow()
+
+        return inner
+
+    return wrapper
+
 
 def to_int(s):
-    """https://github.com/airbytehq/airbyte/issues/13673"""
+    "https://github.com/airbytehq/airbyte/issues/13673"
     if isinstance(s, str):
         res = re.findall(r"[-+]?\d+", s)
         if res:
@@ -39,31 +73,47 @@ def to_int(s):
     return s
 
 
-class ZendeskConfigException(AirbyteTracedException):
-    """default config exception to custom SourceZendesk logic"""
-
-    def __init__(self, **kwargs):
-        failure_type: FailureType = FailureType.config_error
-        super(ZendeskConfigException, self).__init__(failure_type=failure_type, **kwargs)
+class SourceZendeskException(Exception):
+    """default exception of custom SourceZendesk logic"""
 
 
-class ZendeskSupportBackoffStrategy(BackoffStrategy):
-    def backoff_time(
-        self, response_or_exception: Optional[Union[requests.Response, requests.RequestException]], attempt_count: int
-    ) -> Optional[float]:
-        if isinstance(response_or_exception, requests.Response):
-            retry_after = int(to_int(response_or_exception.headers.get("Retry-After", 0)))
-            if retry_after > 0:
-                return retry_after
+class SourceZendeskSupportFuturesSession(FuturesSession):
+    """
+    Check the docs at https://github.com/ross/requests-futures
+    Used to async execute a set of requests.
+    """
 
-            # the header X-Rate-Limit returns the amount of requests per minute
-            rate_limit = float(response_or_exception.headers.get("X-Rate-Limit", 0))
-            if rate_limit and rate_limit > 0:
-                return 60.0 / rate_limit
-        return None
+    def send_future(self, request: requests.PreparedRequest, **kwargs) -> Future:
+        """
+        Use instead of default `Session.send()` method.
+        `Session.send()` should not be overridden as it used by `requests-futures` lib.
+        """
+
+        if self.session:
+            func = self.session.send
+        else:
+            sleep_time = 0
+            now = datetime.utcnow()
+            if retry_at and retry_at > now:
+                sleep_time = (retry_at - datetime.utcnow()).seconds
+            # avoid calling super to not break pickled method
+            func = partial(requests.Session.send, self)
+            func = sleep_before_executing(sleep_time)(func)
+
+        if isinstance(self.executor, ProcessPoolExecutor):
+            self.logger.warning("ProcessPoolExecutor is used to perform IO related tasks for unknown reason!")
+            # verify function can be pickled
+            try:
+                dumps(func)
+            except (TypeError, PickleError):
+                raise RuntimeError(PICKLE_ERROR)
+
+        return self.executor.submit(func, request, **kwargs)
 
 
-class BaseZendeskSupportStream(HttpStream, ABC):
+class BaseSourceZendeskSupportStream(HttpStream, ABC):
+    raise_on_http_errors = True
+
     def __init__(self, subdomain: str, start_date: str, ignore_pagination: bool = False, **kwargs):
         super().__init__(**kwargs)
 
@@ -71,8 +121,27 @@ class BaseZendeskSupportStream(HttpStream, ABC):
         self._subdomain = subdomain
         self._ignore_pagination = ignore_pagination
 
-    def get_backoff_strategy(self) -> Optional[Union[BackoffStrategy, List[BackoffStrategy]]]:
-        return ZendeskSupportBackoffStrategy()
+    @property
+    def availability_strategy(self) -> Optional[AvailabilityStrategy]:
+        return HttpAvailabilityStrategy()
+
+    def backoff_time(self, response: requests.Response) -> Union[int, float]:
+        """
+        The rate limit is 700 requests per minute
+        # monitoring-your-request-activity
+        See https://developer.zendesk.com/api-reference/ticketing/account-configuration/usage_limits/
+        The response has a Retry-After header that tells you for how many seconds to wait before retrying.
+        """
+
+        retry_after = int(to_int(response.headers.get("Retry-After", 0)))
+        if retry_after > 0:
+            return retry_after
+
+        # the header X-Rate-Limit returns the amount of requests per minute
+        rate_limit = float(response.headers.get("X-Rate-Limit", 0))
+        if rate_limit and rate_limit > 0:
+            return 60.0 / rate_limit
+        return super().backoff_time(response)
 
     @staticmethod
     def str2datetime(str_dt: str) -> datetime:
@@ -101,6 +170,16 @@ class BaseZendeskSupportStream(HttpStream, ABC):
         dt = datetime.strptime(str_dt, DATETIME_FORMAT)
         return calendar.timegm(dt.utctimetuple())
 
+    @staticmethod
+    def _parse_next_page_number(response: requests.Response) -> Optional[int]:
+        """Parses a response and tries to find next page number"""
+        try:
+            next_page = response.json().get("next_page")
+        except requests.exceptions.JSONDecodeError:
+            next_page = None
+
+        return dict(parse_qsl(urlparse(next_page).query)).get("page") if next_page else None
+
     def parse_response(self, response: requests.Response, stream_state: Mapping[str, Any], **kwargs) -> Iterable[Mapping]:
         """try to select relevant data only"""
 
@@ -118,39 +197,19 @@ class BaseZendeskSupportStream(HttpStream, ABC):
                 if not cursor_date or updated > cursor_date:
                     yield record
 
-    def get_error_handler(self) -> Optional[ErrorHandler]:
-        error_mapping = DEFAULT_ERROR_MAPPING | {
-            403: ErrorResolution(
-                response_action=ResponseAction.IGNORE,
-                failure_type=FailureType.config_error,
-                error_message="Forbidden. Please ensure the authenticated user has access to this stream. If the issue persists, contact Zendesk support.",
-            ),
-            404: ErrorResolution(
-                response_action=ResponseAction.IGNORE,
-                failure_type=FailureType.config_error,
-                error_message="Not found. Please ensure the authenticated user has access to this stream. If the issue persists, contact Zendesk support.",
-            ),
-        }
-        return HttpStatusErrorHandler(logger=self.logger, max_retries=10, error_mapping=error_mapping)
-
-    def read_records(
-        self,
-        sync_mode: SyncMode,
-        cursor_field: Optional[List[str]] = None,
-        stream_slice: Optional[Mapping[str, Any]] = None,
-        stream_state: Optional[Mapping[str, Any]] = None,
-    ) -> Iterable[StreamData]:
-        try:
-            yield from super().read_records(
-                sync_mode=sync_mode, cursor_field=cursor_field, stream_slice=stream_slice, stream_state=stream_state
-            )
-        except requests.exceptions.JSONDecodeError:
-            self.logger.error(
-                f"Skipping stream {self.name}: Non-JSON response received. Please ensure that you have enough permissions for this stream."
-            )
+    def should_retry(self, response: requests.Response) -> bool:
+        if response.status_code == 403:
+            try:
+                error = response.json().get("error")
+            except requests.exceptions.JSONDecodeError:
+                error = {"title": "Forbidden", "message": "Received empty JSON response"}
+            self.logger.error(f"Skipping stream {self.name}: Check permissions, error message: {error}.")
+            setattr(self, "raise_on_http_errors", False)
+            return False
+        return super().should_retry(response)
 
 
-class SourceZendeskSupportStream(BaseZendeskSupportStream):
+class SourceZendeskSupportStream(BaseSourceZendeskSupportStream):
     """Basic Zendesk class"""
 
     primary_key = "id"
@@ -159,12 +218,24 @@ class SourceZendeskSupportStream(BaseZendeskSupportStream):
     cursor_field = "updated_at"
 
     response_list_name: str = None
+    future_requests: deque = None
 
     transformer = TypeTransformer(TransformConfig.DefaultSchemaNormalization)
+
+    def __init__(self, authenticator: Union[AuthBase, HttpAuthenticator] = None, **kwargs):
+        super().__init__(**kwargs)
+
+        self._session = SourceZendeskSupportFuturesSession()
+        self._session.auth = authenticator
+        self.future_requests = deque()
 
     @property
     def url_base(self) -> str:
         return f"https://{self._subdomain}.zendesk.com/api/v2/"
+
+    @property
+    def availability_strategy(self) -> Optional["AvailabilityStrategy"]:
+        return ZendeskSupportAvailabilityStrategy()
 
     def path(self, **kwargs):
         return self.name
@@ -178,11 +249,69 @@ class SourceZendeskSupportStream(BaseZendeskSupportStream):
             return {self.cursor_field: max(latest_benchmark, current_stream_state[self.cursor_field])}
         return {self.cursor_field: latest_benchmark}
 
-    def request_params(
+    def get_api_records_count(self, stream_slice: Mapping[str, Any] = None, stream_state: Mapping[str, Any] = None):
+        """
+        Count stream records before generating the future requests
+        to then correctly generate the pagination parameters.
+        """
+
+        count_url = urljoin(self.url_base, f"{self.path(stream_state=stream_state, stream_slice=stream_slice)}/count.json")
+
+        start_date = self._start_date
+        params = {}
+        if self.cursor_field and stream_state:
+            start_date = stream_state.get(self.cursor_field)
+        if start_date:
+            params["start_time"] = self.str2datetime(start_date)
+
+        response = self._session.request("get", count_url).result()
+        records_count = response.json().get("count", {}).get("value", 0)
+
+        return records_count
+
+    def generate_future_requests(
         self,
-        stream_state: Mapping[str, Any],
+        sync_mode: SyncMode,
+        cursor_field: List[str] = None,
         stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
+        stream_state: Mapping[str, Any] = None,
+    ):
+        records_count = self.get_api_records_count(stream_slice=stream_slice, stream_state=stream_state)
+        self.logger.info(f"Records count is {records_count}")
+        page_count = ceil(records_count / self.page_size)
+        for page_number in range(1, page_count + 1):
+            params = self.request_params(stream_state=stream_state, stream_slice=stream_slice)
+            params["page"] = page_number
+            request_headers = self.request_headers(stream_state=stream_state, stream_slice=stream_slice)
+
+            request = self._create_prepared_request(
+                path=self.path(stream_state=stream_state, stream_slice=stream_slice),
+                headers=dict(request_headers, **self.authenticator.get_auth_header()),
+                params=params,
+                json=self.request_body_json(stream_state=stream_state, stream_slice=stream_slice),
+                data=self.request_body_data(stream_state=stream_state, stream_slice=stream_slice),
+            )
+
+            request_kwargs = self.request_kwargs(stream_state=stream_state, stream_slice=stream_slice)
+            self.future_requests.append(
+                {
+                    "future": self._send_request(request, request_kwargs),
+                    "request": request,
+                    "request_kwargs": request_kwargs,
+                    "retries": 0,
+                }
+            )
+        self.logger.info(f"Generated {len(self.future_requests)} future requests")
+
+    def _send(self, request: requests.PreparedRequest, request_kwargs: Mapping[str, Any]) -> Future:
+        response: Future = self._session.send_future(request, **request_kwargs)
+        return response
+
+    def _send_request(self, request: requests.PreparedRequest, request_kwargs: Mapping[str, Any]) -> Future:
+        return self._send(request, request_kwargs)
+
+    def request_params(
+        self, stream_state: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None, **kwargs
     ) -> MutableMapping[str, Any]:
         params = {}
         stream_state = stream_state or {}
@@ -201,8 +330,64 @@ class SourceZendeskSupportStream(BaseZendeskSupportStream):
 
         return params
 
+    def _retry(
+        self,
+        request: requests.PreparedRequest,
+        retries: int,
+        original_exception: Exception = None,
+        response: requests.Response = None,
+        finished_at: Optional[datetime] = None,
+        **request_kwargs,
+    ):
+        if retries == self.max_retries:
+            if original_exception:
+                raise original_exception
+            raise DefaultBackoffException(request=request, response=response)
+        sleep_time = self.backoff_time(response)
+        if response is not None and finished_at and sleep_time:
+            current_retry_at = finished_at + timedelta(seconds=sleep_time)
+            global retry_at
+            if not retry_at or (retry_at < current_retry_at):
+                retry_at = current_retry_at
+            self.logger.info(f"Adding a request to be retried in {sleep_time} seconds")
+        self.future_requests.append(
+            {
+                "future": self._send_request(request, request_kwargs),
+                "request": request,
+                "request_kwargs": request_kwargs,
+                "retries": retries + 1,
+            }
+        )
 
-class FullRefreshZendeskSupportStream(BaseZendeskSupportStream):
+    def read_records(
+        self,
+        sync_mode: SyncMode,
+        cursor_field: List[str] = None,
+        stream_slice: Mapping[str, Any] = None,
+        stream_state: Mapping[str, Any] = None,
+    ) -> Iterable[Mapping[str, Any]]:
+        self.generate_future_requests(sync_mode=sync_mode, cursor_field=cursor_field, stream_slice=stream_slice, stream_state=stream_state)
+
+        while len(self.future_requests) > 0:
+            self.logger.info("Starting another while loop iteration")
+            item = self.future_requests.popleft()
+            request, retries, future, kwargs = item["request"], item["retries"], item["future"], item["request_kwargs"]
+
+            try:
+                response, finished_at = future.result()
+            except TRANSIENT_EXCEPTIONS as exc:
+                self.logger.info("Will retry the request because of a transient exception")
+                self._retry(request=request, retries=retries, original_exception=exc, **kwargs)
+                continue
+            if self.should_retry(response):
+                self.logger.info("Will retry the request for other reason")
+                self._retry(request=request, retries=retries, response=response, finished_at=finished_at, **kwargs)
+                continue
+            self.logger.info("Request successful, will parse the response now")
+            yield from self.parse_response(response, stream_state=stream_state, stream_slice=stream_slice)
+
+
+class SourceZendeskSupportFullRefreshStream(BaseSourceZendeskSupportStream):
     """
     Endpoints don't provide the updated_at/created_at fields
     Thus we can't implement an incremental logic for them
@@ -222,23 +407,24 @@ class FullRefreshZendeskSupportStream(BaseZendeskSupportStream):
     def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
         if self._ignore_pagination:
             return None
+        next_page = self._parse_next_page_number(response)
+        if not next_page:
+            self._finished = True
+            return None
+        return next_page
 
-        meta = response.json().get("meta", {}) if response.content else {}
-        return {"page[after]": meta.get("after_cursor")} if meta.get("has_more") else None
-
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
-        params = {"page[size]": self.page_size}
-        if next_page_token:
-            params.update(next_page_token)
+    def request_params(self, next_page_token: Mapping[str, Any] = None, **kwargs) -> MutableMapping[str, Any]:
+        params = super().request_params(next_page_token=next_page_token, **kwargs)
+        params.update(
+            {
+                "page": next_page_token or 1,
+                "per_page": self.page_size,
+            }
+        )
         return params
 
 
-class IncrementalZendeskSupportStream(FullRefreshZendeskSupportStream):
+class SourceZendeskSupportCursorPaginationStream(SourceZendeskSupportFullRefreshStream):
     """
     Endpoints provide a cursor pagination and sorting mechanism
     """
@@ -253,41 +439,6 @@ class IncrementalZendeskSupportStream(FullRefreshZendeskSupportStream):
         new_value = str((latest_record or {}).get(self.cursor_field, ""))
         return {self.cursor_field: max(new_value, old_value)}
 
-    def get_stream_state_value(self, stream_state: Mapping[str, Any] = None) -> int:
-        """
-        Returns the state value, if exists. Otherwise, returns user defined `Start Date`.
-        """
-        state = stream_state.get(self.cursor_field) or self._start_date if stream_state else self._start_date
-        return calendar.timegm(pendulum.parse(state).utctimetuple())
-
-
-class CursorPaginationZendeskSupportStream(IncrementalZendeskSupportStream):
-    """Zendesk Support Cursor Pagination, see https://developer.zendesk.com/api-reference/introduction/pagination/#using-cursor-pagination"""
-
-    def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
-        if self._ignore_pagination:
-            return None
-
-        meta = response.json().get("meta", {})
-        return {"page[after]": meta.get("after_cursor")} if meta.get("has_more") else None
-
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
-        params = {
-            "start_time": self.get_stream_state_value(stream_state),
-            "page[size]": self.page_size,
-        }
-        if next_page_token:
-            params.pop("start_time", None)
-            params.update(next_page_token)
-        return params
-
-
-class TimeBasedPaginationZendeskSupportStream(IncrementalZendeskSupportStream):
     def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
         if self._ignore_pagination:
             return None
@@ -296,14 +447,18 @@ class TimeBasedPaginationZendeskSupportStream(IncrementalZendeskSupportStream):
             self.prev_start_time = start_time
             return {self.cursor_field: int(start_time)}
 
+    def check_stream_state(self, stream_state: Mapping[str, Any] = None):
+        """
+        Returns the state value, if exists. Otherwise, returns user defined `Start Date`.
+        """
+        state = stream_state.get(self.cursor_field) or self._start_date if stream_state else self._start_date
+        return calendar.timegm(pendulum.parse(state).utctimetuple())
+
     def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
+        self, stream_state: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None, **kwargs
     ) -> MutableMapping[str, Any]:
         next_page_token = next_page_token or {}
-        parsed_state = self.get_stream_state_value(stream_state)
+        parsed_state = self.check_stream_state(stream_state)
         if self.cursor_field:
             params = {"start_time": next_page_token.get(self.cursor_field, parsed_state)}
         else:
@@ -311,24 +466,20 @@ class TimeBasedPaginationZendeskSupportStream(IncrementalZendeskSupportStream):
         return params
 
 
-class SourceZendeskIncrementalExportStream(IncrementalZendeskSupportStream):
+class SourceZendeskIncrementalExportStream(SourceZendeskSupportCursorPaginationStream):
     """Incremental Export from Tickets stream:
     https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/#incremental-ticket-export-time-based
 
     @ param response_list_name: the main nested entity to look at inside of response, default = response_list_name
+    @ param sideload_param : parameter variable to include various information to response
         more info: https://developer.zendesk.com/documentation/ticketing/using-the-zendesk-api/side_loading/#supported-endpoints
     """
 
-    @property
-    def response_list_name(self) -> str:
-        raise NotImplementedError("The `response_list_name` must be implemented")
-
-    @property
-    def next_page_field(self) -> str:
-        raise NotImplementedError("The `next_page_field` varies depending on stream and must be set individually")
+    response_list_name: str = None
+    sideload_param: str = None
 
     @staticmethod
-    def validate_start_time(requested_start_time: int, value: int = 1) -> int:
+    def check_start_time_param(requested_start_time: int, value: int = 1):
         """
         Requesting tickets in the future is not allowed, hits 400 - bad request.
         We get current UNIX timestamp minus `value` from now(), default = 1 (minute).
@@ -345,27 +496,18 @@ class SourceZendeskIncrementalExportStream(IncrementalZendeskSupportStream):
         """
         Returns next_page_token based on `end_of_stream` parameter inside of response
         """
-        if self._ignore_pagination:
-            return None
-        response_json = response.json()
-        if END_OF_STREAM_KEY in response_json and response_json[END_OF_STREAM_KEY]:
-            return None
-        return dict(parse_qsl(urlparse(response_json.get(self.next_page_field, "")).query))
+        next_page_token = super().next_page_token(response)
+        return None if response.json().get(END_OF_STREAM_KEY, False) else next_page_token
 
     def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
+        self, stream_state: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None, **kwargs
     ) -> MutableMapping[str, Any]:
-        """
-        Request params are based on parsed query params of next page url.
-        `start_time` will be included as the initial request parameter and will never be changed unless it is itself a next page token.
-        """
-        if next_page_token:
-            return next_page_token
-        start_time = self.get_stream_state_value(stream_state)
-        return {"start_time": self.validate_start_time(start_time)}
+        params = super().request_params(stream_state, next_page_token, **kwargs)
+        # check "start_time" is not in the future
+        params["start_time"] = self.check_start_time_param(params["start_time"])
+        if self.sideload_param:
+            params["include"] = self.sideload_param
+        return params
 
     def parse_response(self, response: requests.Response, **kwargs) -> Iterable[Mapping]:
         for record in response.json().get(self.response_list_name, []):
@@ -377,27 +519,16 @@ class SourceZendeskSupportTicketEventsExportStream(SourceZendeskIncrementalExpor
     https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/#incremental-ticket-event-export
 
     @ param response_list_name: the main nested entity to look at inside of response, default = "ticket_events"
-    @ param response_target_entity: nested property inside `response_list_name`, default = "child_events"
+    @ param response_target_entity: nested property inside of `response_list_name`, default = "child_events"
     @ param list_entities_from_event : the list of nested child_events entities to include from parent record
-    @ param event_type : specific event_type to check ["Audit", "Change", "Comment", etc.]
-    @ param sideload_param : parameter variable to include various information to response
+    @ param event_type : specific event_type to check ["Audit", "Change", "Comment", etc]
     """
 
     cursor_field = "created_at"
-    event_type: str = None
-    list_entities_from_event: List[str] = None
     response_list_name: str = "ticket_events"
     response_target_entity: str = "child_events"
-    sideload_param: str = None
-    next_page_field: str = "next_page"
-
-    def request_params(
-        self, stream_state: Mapping[str, Any], stream_slice: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None
-    ) -> MutableMapping[str, Any]:
-        params = super().request_params(stream_state, stream_slice, next_page_token)
-        if self.sideload_param:
-            params["include"] = self.sideload_param
-        return params
+    list_entities_from_event: List[str] = None
+    event_type: str = None
 
     @property
     def update_event_from_record(self) -> bool:
@@ -414,53 +545,43 @@ class SourceZendeskSupportTicketEventsExportStream(SourceZendeskIncrementalExpor
                     yield event
 
 
-class OrganizationMemberships(CursorPaginationZendeskSupportStream):
+class OrganizationMemberships(SourceZendeskSupportCursorPaginationStream):
     """OrganizationMemberships stream: https://developer.zendesk.com/api-reference/ticketing/organizations/organization_memberships/"""
 
+    def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
+        meta = response.json().get("meta", {})
+        return meta.get("after_cursor") if meta.get("has_more", False) else None
 
-class OrganizationFields(CursorPaginationZendeskSupportStream):
-    """OrganizationMemberships stream: https://developer.zendesk.com/api-reference/ticketing/organizations/organization_fields/#list-organization-fields"""
+    def request_params(
+        self, stream_state: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None, **kwargs
+    ) -> MutableMapping[str, Any]:
+        params = {
+            "start_time": self.check_stream_state(stream_state),
+            "page[size]": self.page_size,
+        }
+        if next_page_token:
+            params.pop("start_time", None)
+            params["page[after]"] = next_page_token
+        return params
 
 
-class AuditLogs(CursorPaginationZendeskSupportStream):
+class AuditLogs(SourceZendeskSupportCursorPaginationStream):
     """AuditLogs stream: https://developer.zendesk.com/api-reference/ticketing/account-configuration/audit_logs/#list-audit-logs"""
 
-    # can request a maximum of 100 results
+    # can request a maximum of 1,00 results
     page_size = 100
     # audit_logs doesn't have the 'updated_by' field
     cursor_field = "created_at"
-
-
-class Automations(FullRefreshZendeskSupportStream):
-    """Automations stream: https://developer.zendesk.com/api-reference/ticketing/business-rules/automations/#list-automations"""
 
 
 class Users(SourceZendeskIncrementalExportStream):
     """Users stream: https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/#incremental-user-export"""
 
     response_list_name: str = "users"
-    next_page_field: str = "after_url"
-
-    def path(self, **kwargs) -> str:
-        return "incremental/users/cursor.json"
 
 
-class Organizations(SourceZendeskIncrementalExportStream):
+class Organizations(SourceZendeskSupportStream):
     """Organizations stream: https://developer.zendesk.com/api-reference/ticketing/ticket-management/incremental_exports/"""
-
-    response_list_name: str = "organizations"
-    next_page_field: str = "next_page"
-
-
-class Posts(CursorPaginationZendeskSupportStream):
-    """Posts stream: https://developer.zendesk.com/api-reference/help_center/help-center-api/posts/#list-posts"""
-
-    use_cache = True
-
-    cursor_field = "updated_at"
-
-    def path(self, **kwargs):
-        return "community/posts"
 
 
 class Tickets(SourceZendeskIncrementalExportStream):
@@ -469,83 +590,18 @@ class Tickets(SourceZendeskIncrementalExportStream):
     response_list_name: str = "tickets"
     transformer: TypeTransformer = TypeTransformer(TransformConfig.DefaultSchemaNormalization)
 
-    cursor_field = "generated_timestamp"
-    next_page_field = "after_url"
-
-    def path(self, **kwargs) -> str:
-        return "incremental/tickets/cursor.json"
-
-    def get_updated_state(self, current_stream_state: MutableMapping[str, Any], latest_record: Mapping[str, Any]) -> Mapping[str, Any]:
-        old_value = (current_stream_state or {}).get(self.cursor_field, pendulum.parse(self._start_date).int_timestamp)
-        new_value = (latest_record or {}).get(self.cursor_field, pendulum.parse(self._start_date).int_timestamp)
-        return {self.cursor_field: max(new_value, old_value)}
-
-    def get_stream_state_value(self, stream_state: Mapping[str, Any] = None) -> int:
-        """
-        Returns the state value, if exists. Otherwise, returns user defined `Start Date`.
-        """
-        return stream_state.get(self.cursor_field) if stream_state else pendulum.parse(self._start_date).int_timestamp
-
-    def validate_start_time(self, requested_start_time: int, value: int = 1) -> int:
+    @staticmethod
+    def check_start_time_param(requested_start_time: int, value: int = 1):
         """
         The stream returns 400 Bad Request StartTimeTooRecent when requesting tasks 1 second before now.
         Figured out during experiments that the most recent time needed for request to be successful is 3 seconds before now.
         """
-        return super().validate_start_time(requested_start_time, value=3)
-
-
-class TicketSubstream(HttpSubStream, IncrementalZendeskSupportStream):
-
-    cursor_field = "generated_timestamp"
-
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
-        return {}
-
-    def stream_slices(
-        self, sync_mode: SyncMode, cursor_field: Optional[List[str]] = None, stream_state: Optional[Mapping[str, Any]] = None
-    ) -> Iterable[Optional[Mapping[str, Any]]]:
-        parent_stream_state = None
-        cursor_value = (stream_state or {}).get(self.cursor_field, pendulum.parse(self._start_date).int_timestamp)
-        parent_stream_state = {self.parent.cursor_field: cursor_value}
-        parent_records = self.parent.read_records(
-            sync_mode=SyncMode.incremental, cursor_field=cursor_field, stream_slice=None, stream_state=parent_stream_state
-        )
-
-        for record in parent_records:
-            yield {
-                "ticket_id": record["id"],
-                self.cursor_field: record.get(self.cursor_field),
-            }
-
-    def get_updated_state(self, current_stream_state: MutableMapping[str, Any], latest_record: Mapping[str, Any]) -> Mapping[str, Any]:
-        old_value = (current_stream_state or {}).get(self.cursor_field, pendulum.parse(self._start_date).int_timestamp)
-        new_value = (latest_record or {}).get(self.cursor_field, pendulum.parse(self._start_date).int_timestamp)
-        return {self.cursor_field: max(new_value, old_value)}
-
-    def get_error_handler(self) -> Optional[ErrorHandler]:
-        error_mapping = DEFAULT_ERROR_MAPPING | {
-            403: ErrorResolution(
-                response_action=ResponseAction.IGNORE,
-                failure_type=FailureType.config_error,
-                error_message=f"Please ensure the authenticated user has access to stream: {self.name}. If the issue persists, contact Zendesk support.",
-            ),
-            404: ErrorResolution(
-                response_action=ResponseAction.IGNORE,
-                failure_type=FailureType.config_error,
-                error_message="Not found. Ticket was deleted. If the issue persists, contact Zendesk support.",
-            ),
-        }
-        return HttpStatusErrorHandler(logger=self.logger, max_retries=10, error_mapping=error_mapping)
+        return SourceZendeskIncrementalExportStream.check_start_time_param(requested_start_time, value=3)
 
 
 class TicketComments(SourceZendeskSupportTicketEventsExportStream):
     """
-    Fetch the TicketComments incrementally from TicketEvents Export stream
+    Fetch the TicketComments incrementaly from TicketEvents Export stream
     """
 
     list_entities_from_event = ["via_reference_id", "ticket_id", "timestamp"]
@@ -564,38 +620,45 @@ class Groups(SourceZendeskSupportStream):
     """Groups stream: https://developer.zendesk.com/api-reference/ticketing/groups/groups/"""
 
 
-class GroupMemberships(CursorPaginationZendeskSupportStream):
+class GroupMemberships(SourceZendeskSupportCursorPaginationStream):
     """GroupMemberships stream: https://developer.zendesk.com/api-reference/ticketing/groups/group_memberships/"""
 
+    def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
+        if self._ignore_pagination:
+            return None
+        next_page = self._parse_next_page_number(response)
+        return next_page if next_page else None
+
     def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
+        self, stream_state: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None, **kwargs
     ) -> MutableMapping[str, Any]:
-        params = super().request_params(stream_state=stream_state, stream_slice=stream_slice, next_page_token=next_page_token)
-        params.update({"sort_by": "asc"})
+        params = {"page": 1, "per_page": self.page_size, "sort_by": "asc"}
+        start_time = self.str2unixtime((stream_state or {}).get(self.cursor_field))
+        params["start_time"] = start_time if start_time else self.str2unixtime(self._start_date)
+        if next_page_token:
+            params["page"] = next_page_token
         return params
 
 
-class SatisfactionRatings(CursorPaginationZendeskSupportStream):
+class SatisfactionRatings(SourceZendeskSupportCursorPaginationStream):
     """
     SatisfactionRatings stream: https://developer.zendesk.com/api-reference/ticketing/ticket-management/satisfaction_ratings/
     """
 
+    def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
+        if self._ignore_pagination:
+            return None
+        next_page = self._parse_next_page_number(response)
+        return next_page if next_page else None
+
     def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
+        self, stream_state: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None, **kwargs
     ) -> MutableMapping[str, Any]:
-        params = {
-            "start_time": self.get_stream_state_value(stream_state),
-            "page[size]": self.page_size,
-            "sort_by": "created_at",
-        }
+        params = {"page": 1, "per_page": self.page_size, "sort_by": "asc"}
+        start_time = self.str2unixtime((stream_state or {}).get(self.cursor_field))
+        params["start_time"] = start_time if start_time else self.str2unixtime(self._start_date)
         if next_page_token:
-            params.update(next_page_token)
+            params["page"] = next_page_token
         return params
 
 
@@ -603,55 +666,40 @@ class TicketFields(SourceZendeskSupportStream):
     """TicketFields stream: https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_fields/"""
 
 
-class TicketForms(TimeBasedPaginationZendeskSupportStream):
+class TicketForms(SourceZendeskSupportCursorPaginationStream):
     """TicketForms stream: https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_forms"""
 
 
-class TicketMetrics(TicketSubstream):
-    """TicketMetric stream: https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_metrics/#show-ticket-metrics"""
+class TicketMetrics(SourceZendeskSupportCursorPaginationStream):
+    """TicketMetric stream: https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_metrics/"""
 
-    response_list_name = "ticket_metric"
-    cursor_field = "generated_timestamp"
+    def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
+        """
+        https://developer.zendesk.com/documentation/api-basics/pagination/paginating-through-lists-using-cursor-pagination/#when-to-stop-paginating
+        """
+        meta = response.json().get("meta", {})
+        return meta.get("after_cursor") if meta.get("has_more", False) else None
 
-    def path(
-        self,
-        *,
-        stream_state: Optional[Mapping[str, Any]] = None,
-        stream_slice: Optional[Mapping[str, Any]] = None,
-        next_page_token: Optional[Mapping[str, Any]] = None,
-    ) -> str:
-        return f"tickets/{stream_slice['ticket_id']}/metrics"
-
-    def parse_response(
-        self,
-        response: requests.Response,
-        stream_state: Mapping[str, Any],
-        stream_slice: Optional[Mapping[str, Any]] = None,
-        **kwargs,
-    ) -> Iterable[Mapping]:
-        """try to select relevant data only"""
-
-        try:
-            data = response.json().get(self.response_list_name or self.name) or {}
-        except requests.exceptions.JSONDecodeError:
-            data = {}
-
-        # no data in case of http errors
-        if data:
-            data[self.cursor_field] = (stream_slice or {}).get(self.cursor_field)
-            yield data
+    def request_params(
+        self, stream_state: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None, **kwargs
+    ) -> MutableMapping[str, Any]:
+        """
+        To make the Cursor Pagination to return `after_cursor` we should follow these instructions:
+        https://developer.zendesk.com/documentation/api-basics/pagination/paginating-through-lists-using-cursor-pagination/#enabling-cursor-pagination
+        """
+        params = {
+            "start_time": self.check_stream_state(stream_state),
+            "page[size]": self.page_size,
+        }
+        if next_page_token:
+            # when cursor pagination is used, we can pass only `after` and `page size` params,
+            # other params should be omitted.
+            params.pop("start_time", None)
+            params["page[after]"] = next_page_token
+        return params
 
 
-class TicketSkips(CursorPaginationZendeskSupportStream):
-    """TicketSkips stream: https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_skips/"""
-
-    response_list_name = "skips"
-
-    def path(self, **kwargs):
-        return "skips.json"
-
-
-class TicketMetricEvents(CursorPaginationZendeskSupportStream):
+class TicketMetricEvents(SourceZendeskSupportCursorPaginationStream):
     """
     TicketMetricEvents stream: https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_metric_events/
     """
@@ -661,30 +709,16 @@ class TicketMetricEvents(CursorPaginationZendeskSupportStream):
     def path(self, **kwargs):
         return "incremental/ticket_metric_events"
 
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
-        params = {
-            "start_time": self.get_stream_state_value(stream_state),
-            "page[size]": self.page_size,
-        }
-        if next_page_token:  # need keep start_time for this stream
-            params.update(next_page_token)
-        return params
-
 
 class Macros(SourceZendeskSupportStream):
     """Macros stream: https://developer.zendesk.com/api-reference/ticketing/business-rules/macros/"""
 
 
-class TicketAudits(IncrementalZendeskSupportStream):
+class TicketAudits(SourceZendeskSupportCursorPaginationStream):
     """TicketAudits stream: https://developer.zendesk.com/api-reference/ticketing/tickets/ticket_audits/"""
 
     # can request a maximum of 1,000 results
-    page_size = 200
+    page_size = 1000
     # ticket audits doesn't have the 'updated_by' field
     cursor_field = "created_at"
 
@@ -694,180 +728,49 @@ class TicketAudits(IncrementalZendeskSupportStream):
     transformer = TypeTransformer(TransformConfig.DefaultSchemaNormalization)
 
     # This endpoint uses a variant of cursor pagination with some differences from cursor pagination used in other endpoints.
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
+    def request_params(self, next_page_token: Mapping[str, Any] = None, **kwargs) -> MutableMapping[str, Any]:
         params = {"sort_by": self.cursor_field, "sort_order": "desc", "limit": self.page_size}
+
         if next_page_token:
-            params.pop("start_time", None)
-            params.update(next_page_token)
+            params["cursor"] = next_page_token
         return params
 
     def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
         if self._ignore_pagination:
             return None
-        response_json = response.json()
-        return {"cursor": response.json().get("before_cursor")} if response_json.get("before_cursor") else None
-
-    def read_records(
-        self,
-        sync_mode: SyncMode,
-        cursor_field: Optional[List[str]] = None,
-        stream_slice: Optional[Mapping[str, Any]] = None,
-        stream_state: Optional[Mapping[str, Any]] = None,
-    ) -> Iterable[StreamData]:
-        try:
-            yield from super().read_records(
-                sync_mode=sync_mode, cursor_field=cursor_field, stream_slice=stream_slice, stream_state=stream_state
-            )
-        except requests.exceptions.HTTPError as e:
-            if e.response.status_code == requests.codes.GATEWAY_TIMEOUT:
-                self.logger.error(f"Skipping stream `{self.name}`. Timed out waiting for response: {e.response.text}...")
-            else:
-                raise e
-
-    def _validate_response(self, response: requests.Response, stream_state: Mapping[str, Any]) -> bool:
-        """
-        Ticket Audits endpoint doesn't allow filtering by date, but all data sorted by descending.
-        This method used to stop making requests once we receive a response with cursor value greater than actual cursor.
-        This action decreases sync time as we don't filter extra records in parse response.
-        """
-        data = response.json().get(self.response_list_name, [{}])
-        created_at = data[0].get(self.cursor_field, "")
-        cursor_date = (stream_state or {}).get(self.cursor_field) or self._start_date
-        return created_at >= cursor_date
-
-    def _read_pages(
-        self,
-        records_generator_fn: Callable[
-            [requests.PreparedRequest, requests.Response, Mapping[str, Any], Optional[Mapping[str, Any]]], Iterable[StreamData]
-        ],
-        stream_slice: Optional[Mapping[str, Any]] = None,
-        stream_state: Optional[Mapping[str, Any]] = None,
-    ) -> Iterable[StreamData]:
-        stream_state = stream_state or {}
-        pagination_complete = False
-        next_page_token = None
-        while not pagination_complete:
-            request, response = self._fetch_next_page(stream_slice, stream_state, next_page_token)
-            yield from records_generator_fn(request, response, stream_state, stream_slice)
-
-            next_page_token = self.next_page_token(response)
-            if not next_page_token:
-                pagination_complete = True
-            if not self._validate_response(response, stream_state):
-                pagination_complete = True
-
-        # Always return an empty generator just in case no records were ever yielded
-        yield from []
+        return response.json().get("before_cursor")
 
 
-class Tags(FullRefreshZendeskSupportStream):
+class Tags(SourceZendeskSupportFullRefreshStream):
     """Tags stream: https://developer.zendesk.com/api-reference/ticketing/ticket-management/tags/"""
 
     # doesn't have the 'id' field
     primary_key = "name"
 
 
-class Topics(CursorPaginationZendeskSupportStream):
-    """
-    Topics stream: https://developer.zendesk.com/api-reference/help_center/help-center-api/topics/#list-topics
-    """
-
-    cursor_field = "updated_at"
-
-    def path(self, **kwargs):
-        return "community/topics"
-
-
-class Triggers(CursorPaginationZendeskSupportStream):
-    """Triggers stream: https://developer.zendesk.com/api-reference/ticketing/business-rules/triggers/#list-ticket-triggers"""
-
-
-class SlaPolicies(IncrementalZendeskSupportStream):
+class SlaPolicies(SourceZendeskSupportFullRefreshStream):
     """SlaPolicies stream: https://developer.zendesk.com/api-reference/ticketing/business-rules/sla_policies/"""
 
     def path(self, *args, **kwargs) -> str:
         return "slas/policies.json"
 
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
-        return {}
 
-
-class Brands(FullRefreshZendeskSupportStream):
+class Brands(SourceZendeskSupportFullRefreshStream):
     """Brands stream: https://developer.zendesk.com/api-reference/ticketing/account-configuration/brands/#list-brands"""
 
 
-class CustomRoles(IncrementalZendeskSupportStream):
+class CustomRoles(SourceZendeskSupportFullRefreshStream):
     """CustomRoles stream: https://developer.zendesk.com/api-reference/ticketing/account-configuration/custom_roles/#list-custom-roles"""
 
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
-        return {}
 
-
-class Schedules(IncrementalZendeskSupportStream):
+class Schedules(SourceZendeskSupportFullRefreshStream):
     """Schedules stream: https://developer.zendesk.com/api-reference/ticketing/ticket-management/schedules/#list-schedules"""
 
     def path(self, *args, **kwargs) -> str:
         return "business_hours/schedules.json"
 
 
-class AccountAttributes(FullRefreshZendeskSupportStream):
-    """Account attributes stream: https://developer.zendesk.com/api-reference/ticketing/ticket-management/skill_based_routing/#list-account-attributes"""
-
-    response_list_name = "attributes"
-
-    def path(self, *args, **kwargs) -> str:
-        return "routing/attributes"
-
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
-        return {}
-
-
-class AttributeDefinitions(FullRefreshZendeskSupportStream):
-    """Attribute definitions stream: https://developer.zendesk.com/api-reference/ticketing/ticket-management/skill_based_routing/#list-routing-attribute-definitions"""
-
-    primary_key = None
-
-    def parse_response(self, response: requests.Response, stream_state: Mapping[str, Any], **kwargs) -> Iterable[Mapping]:
-        for definition in response.json()["definitions"]["conditions_all"]:
-            definition["condition"] = "all"
-            yield definition
-        for definition in response.json()["definitions"]["conditions_any"]:
-            definition["condition"] = "any"
-            yield definition
-
-    def path(self, *args, **kwargs) -> str:
-        return "routing/attributes/definitions"
-
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
-        return {}
-
-
-class UserSettingsStream(FullRefreshZendeskSupportStream):
+class UserSettingsStream(SourceZendeskSupportFullRefreshStream):
     """Stream for checking of a request token and permissions"""
 
     def path(self, *args, **kwargs) -> str:
@@ -886,148 +789,4 @@ class UserSettingsStream(FullRefreshZendeskSupportStream):
     def get_settings(self) -> Mapping[str, Any]:
         for resp in self.read_records(SyncMode.full_refresh):
             return resp
-        raise ZendeskConfigException(message="Can not get access to settings endpoint; Please check provided credentials")
-
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
-        return {}
-
-
-class UserFields(FullRefreshZendeskSupportStream):
-    """User Fields stream: https://developer.zendesk.com/api-reference/ticketing/users/user_fields/#list-user-fields"""
-
-    def path(self, *args, **kwargs) -> str:
-        return "user_fields"
-
-
-class PostComments(CursorPaginationZendeskSupportStream, HttpSubStream):
-    """Post Comments Stream: https://developer.zendesk.com/api-reference/help_center/help-center-api/post_comments/"""
-
-    response_list_name = "comments"
-
-    def __init__(self, **kwargs):
-        parent = Posts(**kwargs)
-        super().__init__(parent=parent, **kwargs)
-
-    def path(
-        self,
-        *,
-        stream_state: Mapping[str, Any] = None,
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> str:
-        post_id = stream_slice.get("parent").get("id")
-        return f"community/posts/{post_id}/comments"
-
-
-class AbstractVotes(CursorPaginationZendeskSupportStream, ABC):
-    response_list_name = "votes"
-
-    def get_json_schema(self) -> Mapping[str, Any]:
-        return ResourceSchemaLoader(package_name_from_class(self.__class__)).get_schema("votes")
-
-
-class PostVotes(AbstractVotes, HttpSubStream):
-    def __init__(self, **kwargs):
-        parent = Posts(**kwargs)
-        super().__init__(parent=parent, **kwargs)
-
-    def path(
-        self,
-        *,
-        stream_state: Mapping[str, Any] = None,
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> str:
-        post_id = stream_slice.get("parent").get("id")
-        return f"community/posts/{post_id}/votes"
-
-
-class PostCommentVotes(AbstractVotes, HttpSubStream):
-    def __init__(self, **kwargs):
-        parent = PostComments(**kwargs)
-        super().__init__(parent=parent, **kwargs)
-
-    def path(
-        self,
-        *,
-        stream_state: Mapping[str, Any] = None,
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> str:
-        post_id = stream_slice.get("parent").get("post_id")
-        comment_id = stream_slice.get("parent").get("id")
-        return f"community/posts/{post_id}/comments/{comment_id}/votes"
-
-
-class Articles(SourceZendeskIncrementalExportStream):
-    """Articles Stream: https://developer.zendesk.com/api-reference/help_center/help-center-api/articles/#list-articles"""
-
-    response_list_name: str = "articles"
-    next_page_field: str = "next_page"
-
-    def path(self, **kwargs) -> str:
-        return "help_center/incremental/articles"
-
-    def request_params(
-        self,
-        stream_state: Mapping[str, Any],
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> MutableMapping[str, Any]:
-        return {"sort_by": "updated_at", "sort_order": "asc", **super().request_params(stream_state, stream_slice, next_page_token)}
-
-
-class ArticleVotes(AbstractVotes, HttpSubStream):
-    def __init__(self, **kwargs):
-        parent = Articles(**kwargs)
-        super().__init__(parent=parent, **kwargs)
-
-    def path(
-        self,
-        *,
-        stream_state: Mapping[str, Any] = None,
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> str:
-        article_id = stream_slice.get("parent").get("id")
-        return f"help_center/articles/{article_id}/votes"
-
-
-class ArticleComments(CursorPaginationZendeskSupportStream, HttpSubStream):
-    response_list_name = "comments"
-
-    def __init__(self, **kwargs):
-        parent = Articles(**kwargs)
-        super().__init__(parent=parent, **kwargs)
-
-    def path(
-        self,
-        *,
-        stream_state: Mapping[str, Any] = None,
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> str:
-        article_id = stream_slice.get("parent").get("id")
-        return f"help_center/articles/{article_id}/comments"
-
-
-class ArticleCommentVotes(AbstractVotes, HttpSubStream):
-    def __init__(self, **kwargs):
-        parent = ArticleComments(**kwargs)
-        super().__init__(parent=parent, **kwargs)
-
-    def path(
-        self,
-        *,
-        stream_state: Mapping[str, Any] = None,
-        stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-    ) -> str:
-        article_id = stream_slice.get("parent").get("source_id")
-        comment_id = stream_slice.get("parent").get("id")
-        return f"help_center/articles/{article_id}/comments/{comment_id}/votes"
+        raise SourceZendeskException("not found settings")

@@ -8,8 +8,6 @@ from functools import wraps
 from typing import Any, Iterable, Mapping, Optional
 
 import requests
-from airbyte_cdk.sources.streams.http.error_handlers.response_models import ResponseAction
-from requests.exceptions import JSONDecodeError
 
 from .utils import API_LIMIT_PER_HOUR
 
@@ -23,8 +21,9 @@ class GoogleAnalyticsApiQuotaBase:
     # setting the scenario values for attrs prior to the 429 error
     treshold: float = 0.1
     # base attrs
-    response_action: ResponseAction = ResponseAction.RETRY
+    should_retry: Optional[bool] = True
     backoff_time: Optional[int] = None
+    raise_on_http_errors: bool = True
     # stop making new slices globally
     stop_iter: bool = False
     error_message = None
@@ -33,20 +32,23 @@ class GoogleAnalyticsApiQuotaBase:
         "concurrentRequests": {
             "error_pattern": "Exhausted concurrent requests quota.",
             "backoff": 30,
-            "response_action": ResponseAction.RETRY,
+            "should_retry": True,
+            "raise_on_http_errors": False,
             "stop_iter": False,
         },
         "tokensPerProjectPerHour": {
             "error_pattern": "Exhausted property tokens for a project per hour.",
             "backoff": 1800,
-            "response_action": ResponseAction.RETRY,
+            "should_retry": True,
+            "raise_on_http_errors": False,
             "stop_iter": False,
             "error_message": API_LIMIT_PER_HOUR,
         },
         "potentiallyThresholdedRequestsPerHour": {
             "error_pattern": "Exhausted potentially thresholded requests quota.",
             "backoff": 1800,
-            "response_action": ResponseAction.RETRY,
+            "should_retry": True,
+            "raise_on_http_errors": False,
             "stop_iter": False,
             "error_message": API_LIMIT_PER_HOUR,
         },
@@ -58,19 +60,22 @@ class GoogleAnalyticsApiQuotaBase:
         # 'tokensPerDay': {
         #     'error_pattern': "___",
         #     "backoff": None,
-        #     "response_action": ResponseAction.FAIL,
+        #     "should_retry": False,
+        #     "raise_on_http_errors": False,
         #     "stop_iter": True,
         # },
         # 'tokensPerHour': {
         #     'error_pattern': "___",
         #     "backoff": 1800,
-        #     "response_action": ResponseAction.RETRY,
+        #     "should_retry": True,
+        #     "raise_on_http_errors": False,
         #     "stop_iter": False,
         # },
         # 'serverErrorsPerProjectPerHour': {
         #     'error_pattern': "___",
         #     "backoff": 3600,
-        #     "response_action": ResponseAction.RETRY,
+        #     "should_retry": True,
+        #     "raise_on_http_errors": False,
         #     "stop_iter": False,
         # },
     }
@@ -99,14 +104,16 @@ class GoogleAnalyticsApiQuotaBase:
     def _set_retry_attrs_for_quota(self, quota_name: str) -> None:
         quota = self.quota_mapping.get(quota_name, {})
         if quota:
-            self.response_action = quota.get("response_action")
+            self.should_retry = quota.get("should_retry")
+            self.raise_on_http_errors = quota.get("raise_on_http_errors")
             self.stop_iter = quota.get("stop_iter")
             self.backoff_time = quota.get("backoff")
-            self.error_message = quota.get("error_message", quota.get("error_pattern"))
+            self.error_message = quota.get("error_message")
 
-    def _set_default_handle_error_attrs(self) -> None:
-        self.response_action = ResponseAction.RETRY
+    def _set_default_retry_attrs(self) -> None:
+        self.should_retry = True
         self.backoff_time = None
+        self.raise_on_http_errors = True
         self.stop_iter = False
 
     def _set_initial_quota(self, current_quota: Optional[Mapping[str, Any]] = None) -> None:
@@ -123,13 +130,13 @@ class GoogleAnalyticsApiQuotaBase:
                 self.logger.warning(f"The `{quota_name}` quota is running out of tokens. Available {remaining} out of {total_available}.")
                 self._set_retry_attrs_for_quota(quota_name)
                 return None
-            elif self.error_message:
+            else:
                 self.logger.warning(self.error_message)
 
     def _check_for_errors(self, response: requests.Response) -> None:
         try:
             # revert to default values after successul retry
-            self._set_default_handle_error_attrs()
+            self._set_default_retry_attrs()
             error = response.json().get("error")
             if error:
                 quota_name = self._get_quota_name_from_error_message(error.get("message"))
@@ -137,7 +144,7 @@ class GoogleAnalyticsApiQuotaBase:
                     self._set_retry_attrs_for_quota(quota_name)
                     self.logger.warn(f"The `{quota_name}` quota is exceeded!")
                     return None
-        except (AttributeError, JSONDecodeError) as attr_e:
+        except AttributeError as attr_e:
             self.logger.warning(
                 f"`GoogleAnalyticsApiQuota._check_for_errors`: Received non JSON response from the API. Full error: {attr_e}. Bypassing."
             )
@@ -152,8 +159,8 @@ class GoogleAnalyticsApiQuota(GoogleAnalyticsApiQuotaBase):
         # try get json from response
         try:
             parsed_response = response.json()
-        except (AttributeError, JSONDecodeError) as e:
-            self.logger.warning(
+        except AttributeError as e:
+            self.logger.warn(
                 f"`GoogleAnalyticsApiQuota._check_quota`: Received non JSON response from the API. Full error: {e}. Bypassing."
             )
             parsed_response = {}
@@ -162,7 +169,7 @@ class GoogleAnalyticsApiQuota(GoogleAnalyticsApiQuotaBase):
         if property_quota:
             # return default attrs values once successfully retried
             # or until another 429 error is hit
-            self._set_default_handle_error_attrs()
+            self._set_default_retry_attrs()
             # reduce quota list to known kinds only
             current_quota = self._get_known_quota_from_response(property_quota)
             if current_quota:
@@ -175,7 +182,7 @@ class GoogleAnalyticsApiQuota(GoogleAnalyticsApiQuotaBase):
 
     def handle_quota(self) -> None:
         """
-        The function decorator is used to integrate with the `interpret_response` method,
+        The function decorator is used to integrate with the `should_retry` method,
         or any other method that provides early access to the `response` object.
         """
 
