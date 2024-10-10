@@ -3,7 +3,11 @@
 #
 
 
-from source_stripe.run import run
+import sys
+
+from airbyte_cdk.entrypoint import launch
+from source_stripe import SourceStripe
 
 if __name__ == "__main__":
-    run()
+    source = SourceStripe()
+    launch(source, sys.argv[1:])
