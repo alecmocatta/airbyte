@@ -5,17 +5,16 @@
 package io.airbyte.integrations.io.airbyte.integration_tests.sources;
 
 import com.google.common.collect.ImmutableMap;
-import java.util.Map;
 
 public class PostgresSourceSSLFullCertificateAcceptanceTest extends AbstractPostgresSourceSSLCertificateAcceptanceTest {
 
   @Override
-  public Map<Object, Object> getCertificateConfiguration() {
+  public ImmutableMap getCertificateConfiguration() {
     return ImmutableMap.builder()
         .put("mode", "verify-ca")
-        .put("ca_certificate", testdb.getCertificates().caCertificate())
-        .put("client_certificate", testdb.getCertificates().clientCertificate())
-        .put("client_key", testdb.getCertificates().clientKey())
+        .put("ca_certificate", certs.getCaCertificate())
+        .put("client_certificate", certs.getClientCertificate())
+        .put("client_key", certs.getClientKey())
         .put("client_key_password", PASSWORD)
         .build();
   }
