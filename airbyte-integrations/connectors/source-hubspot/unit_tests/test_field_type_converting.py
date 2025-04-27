@@ -3,7 +3,7 @@
 #
 
 import pytest
-from source_hubspot.streams import BaseStream
+from source_hubspot.streams import Stream
 
 
 @pytest.mark.parametrize(
@@ -25,7 +25,7 @@ from source_hubspot.streams import BaseStream
     ],
 )
 def test_field_type_format_converting(field_type, expected):
-    assert BaseStream._get_field_props(field_type=field_type) == expected
+    assert Stream._get_field_props(field_type=field_type) == expected
 
 
 @pytest.mark.parametrize(
@@ -37,7 +37,8 @@ def test_field_type_format_converting(field_type, expected):
     ],
 )
 def test_bad_field_type_converting(field_type, expected, caplog, capsys):
-    assert BaseStream._get_field_props(field_type=field_type) == expected
+
+    assert Stream._get_field_props(field_type=field_type) == expected
 
     logs = caplog.records
 
@@ -80,7 +81,7 @@ def test_bad_field_type_converting(field_type, expected, caplog, capsys):
 )
 def test_cast_type_if_needed(declared_field_types, field_name, field_value, format, casted_value):
     assert (
-        BaseStream._cast_value(
+        Stream._cast_value(
             declared_field_types=declared_field_types, field_name=field_name, field_value=field_value, declared_format=format
         )
         == casted_value
@@ -102,5 +103,5 @@ def test_cast_type_if_needed(declared_field_types, field_name, field_value, form
     ],
 )
 def test_cast_timestamp_to_date(field_value, declared_format, expected_casted_value):
-    casted_value = BaseStream._cast_datetime("hs_recurring_billing_end_date", field_value, declared_format=declared_format)
+    casted_value = Stream._cast_datetime("hs_recurring_billing_end_date", field_value, declared_format=declared_format)
     assert casted_value == expected_casted_value
