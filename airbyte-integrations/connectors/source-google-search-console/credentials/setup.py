@@ -5,13 +5,13 @@
 
 from setuptools import find_packages, setup
 
-
 MAIN_REQUIREMENTS = [
     "requests",
 ]
 
 TEST_REQUIREMENTS = [
-    "pytest~=8.0",
+    "pytest~=6.1",
+    "connector-acceptance-test",
 ]
 
 setup(
@@ -21,19 +21,7 @@ setup(
     author_email="contact@airbyte.io",
     packages=find_packages(),
     install_requires=MAIN_REQUIREMENTS,
-    package_data={
-        "": [
-            # Include yaml files in the package (if any)
-            "*.yml",
-            "*.yaml",
-            # Include all json files in the package, up to 4 levels deep
-            "*.json",
-            "*/*.json",
-            "*/*/*.json",
-            "*/*/*/*.json",
-            "*/*/*/*/*.json",
-        ]
-    },
+    package_data={"": ["*.json"]},
     extras_require={
         "tests": TEST_REQUIREMENTS,
     },
