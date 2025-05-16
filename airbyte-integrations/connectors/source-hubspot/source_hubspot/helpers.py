@@ -106,13 +106,6 @@ class APIv1Property(IURLPropertyRepresentation):
         return {"property": self.properties}
 
 
-class APIv2Property(IURLPropertyRepresentation):
-    _term_representation = "property={property}&"
-
-    def as_url_param(self):
-        return {"property": self.properties}
-
-
 class APIv3Property(IURLPropertyRepresentation):
     _term_representation = "{property},"
 
