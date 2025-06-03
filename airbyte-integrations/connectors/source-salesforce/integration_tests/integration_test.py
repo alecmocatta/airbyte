@@ -7,26 +7,18 @@ import json
 import time
 from datetime import datetime
 from pathlib import Path
-from typing import Dict
 
 import pendulum
 import pytest
 import requests
+from airbyte_cdk.models import SyncMode
 from source_salesforce.api import Salesforce
 from source_salesforce.source import SourceSalesforce
-
-from airbyte_cdk.models import SyncMode
-from airbyte_cdk.test.catalog_builder import CatalogBuilder
-
 
 HERE = Path(__file__).parent
 
 NOTE_CONTENT = "It's the note for integration test"
 UPDATED_NOTE_CONTENT = "It's the updated note for integration test"
-
-_ANY_CATALOG = CatalogBuilder().build()
-_ANY_CONFIG = {}
-_ANY_STATE = {}
 
 
 @pytest.fixture(scope="module")
@@ -42,10 +34,6 @@ def sf(input_sandbox_config):
     return sf
 
 
-def _authentication_headers(salesforce: Salesforce) -> Dict[str, str]:
-    return {"Authorization": f"Bearer {salesforce.access_token}"}
-
-
 @pytest.fixture(scope="module")
 def stream_name():
     return "ContentNote"
@@ -53,11 +41,7 @@ def stream_name():
 
 @pytest.fixture(scope="module")
 def stream(input_sandbox_config, stream_name, sf):
-    return (
-        SourceSalesforce(_ANY_CATALOG, _ANY_CONFIG, _ANY_STATE)
-        .generate_streams(input_sandbox_config, {stream_name: None}, sf)[0]
-        ._legacy_stream
-    )
+    return SourceSalesforce.generate_streams(input_sandbox_config, {stream_name: None}, sf)[0]
 
 
 def _encode_content(text):
@@ -86,8 +70,8 @@ def get_stream_state():
     return {"LastModifiedDate": pendulum.now(tz="UTC").add(days=-1).isoformat(timespec="milliseconds")}
 
 
-def test_update_for_deleted_record(stream, sf):
-    headers = _authentication_headers(sf)
+def test_update_for_deleted_record(stream):
+    headers = stream.authenticator.get_auth_header()
     stream_state = get_stream_state()
     time.sleep(1)
     response = create_note(stream, headers)
@@ -102,7 +86,7 @@ def test_update_for_deleted_record(stream, sf):
         now = pendulum.now(tz="UTC")
         stream_slice = {
             "start_date": now.add(days=-1).isoformat(timespec="milliseconds"),
-            "end_date": now.isoformat(timespec="milliseconds"),
+            "end_date": now.isoformat(timespec="milliseconds")
         }
         notes = set(record["Id"] for record in stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slice))
         try:
@@ -126,7 +110,7 @@ def test_update_for_deleted_record(stream, sf):
         now = pendulum.now(tz="UTC")
         stream_slice = {
             "start_date": now.add(days=-1).isoformat(timespec="milliseconds"),
-            "end_date": now.isoformat(timespec="milliseconds"),
+            "end_date": now.isoformat(timespec="milliseconds")
         }
         for record in stream.read_records(sync_mode=SyncMode.incremental, stream_state=stream_state, stream_slice=stream_slice):
             if created_note_id == record["Id"]:
@@ -149,8 +133,8 @@ def test_update_for_deleted_record(stream, sf):
     assert response.status_code == 404, "Expected an update to a deleted note to return 404"
 
 
-def test_deleted_record(stream, sf):
-    headers = _authentication_headers(sf)
+def test_deleted_record(stream):
+    headers = stream.authenticator.get_auth_header()
     response = create_note(stream, headers)
     assert response.status_code == 201, "Note was note created"
 
@@ -163,7 +147,7 @@ def test_deleted_record(stream, sf):
         now = pendulum.now(tz="UTC")
         stream_slice = {
             "start_date": now.add(days=-1).isoformat(timespec="milliseconds"),
-            "end_date": now.isoformat(timespec="milliseconds"),
+            "end_date": now.isoformat(timespec="milliseconds")
         }
         notes = set(record["Id"] for record in stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slice))
         try:
@@ -189,7 +173,7 @@ def test_deleted_record(stream, sf):
         now = pendulum.now(tz="UTC")
         stream_slice = {
             "start_date": now.add(days=-1).isoformat(timespec="milliseconds"),
-            "end_date": now.isoformat(timespec="milliseconds"),
+            "end_date": now.isoformat(timespec="milliseconds")
         }
         record = None
         for record in stream.read_records(sync_mode=SyncMode.incremental, stream_state=stream_state, stream_slice=stream_slice):
