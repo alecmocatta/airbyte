@@ -3,37 +3,27 @@
 #
 
 from abc import ABC
-from enum import Enum
 from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional, Union
 from urllib.parse import quote_plus, unquote_plus
 
 import pendulum
 import requests
-from requests.auth import AuthBase
-
 from airbyte_cdk.models import SyncMode
-from airbyte_cdk.sources.streams import CheckpointMixin
 from airbyte_cdk.sources.streams.http import HttpStream
-
+from airbyte_cdk.sources.streams.http.auth import HttpAuthenticator
 
 BASE_URL = "https://www.googleapis.com/webmasters/v3/"
 ROW_LIMIT = 25000
 
 
-class QueryAggregationType(Enum):
-    auto = "auto"
-    by_page = "byPage"
-    by_property = "byProperty"
-
-
 class GoogleSearchConsole(HttpStream, ABC):
     url_base = BASE_URL
+    primary_key = None
     data_field = ""
-    raise_on_http_errors = True
 
     def __init__(
         self,
-        authenticator: AuthBase,
+        authenticator: Union[HttpAuthenticator, requests.auth.AuthBase],
         site_urls: list,
         start_date: str,
         end_date: str,
@@ -67,38 +57,47 @@ class GoogleSearchConsole(HttpStream, ABC):
             for record in records:
                 yield record
 
-    def should_retry(self, response: requests.Response) -> bool:
-        response_json = response.json()
-        if "error" in response_json:
-            error = response_json.get("error", {})
-            # handle the `HTTP-403` - insufficient permissions
-            if error.get("code", 0) == 403:
-                self.logger.error(f"Stream {self.name}. {error.get('message')}. Skipping.")
-                setattr(self, "raise_on_http_errors", False)
-                return False
-            # handle the `HTTP-400` - Bad query params with `aggregationType`
-            if error.get("code", 0) == 400:
-                self.logger.error(f"Stream `{self.name}`. {error.get('message')}. Trying with `aggregationType = auto` instead.")
-                self.aggregation_type = QueryAggregationType.auto
-                setattr(self, "raise_on_http_errors", False)
-        return response.status_code == 429 or 500 <= response.status_code < 600
+
+class Sites(GoogleSearchConsole):
+    """
+    API docs: https://developers.google.com/webmaster-tools/search-console-api-original/v3/sites
+    """
+
+    def path(
+        self,
+        stream_state: Mapping[str, Any] = None,
+        stream_slice: Mapping[str, Any] = None,
+        next_page_token: Mapping[str, Any] = None,
+    ) -> str:
+        return f"sites/{stream_slice.get('site_url')}"
 
 
-class SearchAnalytics(GoogleSearchConsole, CheckpointMixin, ABC):
+class Sitemaps(GoogleSearchConsole):
+    """
+    API docs: https://developers.google.com/webmaster-tools/search-console-api-original/v3/sitemaps
+    """
+
+    data_field = "sitemap"
+
+    def path(
+        self,
+        stream_state: Mapping[str, Any] = None,
+        stream_slice: Mapping[str, Any] = None,
+        next_page_token: Mapping[str, Any] = None,
+    ) -> str:
+        return f"sites/{stream_slice.get('site_url')}/sitemaps"
+
+
+class SearchAnalytics(GoogleSearchConsole, ABC):
     """
     API docs: https://developers.google.com/webmaster-tools/search-console-api-original/v3/searchanalytics
     """
 
     data_field = "rows"
-    aggregation_type = QueryAggregationType.auto
     start_row = 0
     dimensions = []
     search_types = ["web", "news", "image", "video"]
     range_of_days = 3
-
-    def __init__(self, authenticator: AuthBase, site_urls: list, start_date: str, end_date: str, data_state: str = "final", **kwargs):
-        super().__init__(authenticator=authenticator, site_urls=site_urls, start_date=start_date, end_date=end_date, data_state=data_state)
-        self._state = {}
 
     def path(
         self,
@@ -116,22 +115,13 @@ class SearchAnalytics(GoogleSearchConsole, CheckpointMixin, ABC):
     def http_method(self) -> str:
         return "POST"
 
-    @property
-    def state(self) -> MutableMapping[str, Any]:
-        return self._state
-
-    @state.setter
-    def state(self, value: MutableMapping[str, Any]):
-        self._state = value
-
     def stream_slices(
         self, sync_mode: SyncMode, cursor_field: List[str] = None, stream_state: Mapping[str, Any] = None
     ) -> Iterable[Optional[Mapping[str, Any]]]:
         """
         The `stream_slices` implements iterator functionality for `site_urls` and `searchType`. The user can pass many `site_url`,
         and we have to process all of them, we can also pass the` searchType` parameter in the `request body` to get data using some`
-        searchType` value from [` web`, `news `,` image`, `video`,  `discover`, `googleNews`].
-        It's just a double nested loop with a yield statement.
+        searchType` value from [` web`, `news `,` image`, `video`]. It's just a double nested loop with a yield statement.
         """
 
         for site_url in self._site_urls:
@@ -186,8 +176,7 @@ class SearchAnalytics(GoogleSearchConsole, CheckpointMixin, ABC):
         2. The `endDate` is retrieved from the `config.json`.
         3. The `sizes` parameter is used to group the result by some dimension.
         The following dimensions are available: `date`, `country`, `page`, `device`, `query`.
-        4. For the `type` check the paragraph stream_slices method.
-         Filter results to the following type ["web", "news", "image", "video", "discover", "googleNews"]
+        4. For the `searchType` check the paragraph stream_slices method.
         5. For the `startRow` and `rowLimit` check next_page_token method.
         """
 
@@ -195,13 +184,12 @@ class SearchAnalytics(GoogleSearchConsole, CheckpointMixin, ABC):
             "startDate": stream_slice["start_date"],
             "endDate": stream_slice["end_date"],
             "dimensions": self.dimensions,
-            "type": stream_slice.get("search_type"),
-            "aggregationType": self.aggregation_type.value,
+            "searchType": stream_slice.get("search_type"),
+            "aggregationType": "auto",
             "startRow": self.start_row,
             "rowLimit": ROW_LIMIT,
             "dataState": stream_slice.get("data_state"),
         }
-
         return data
 
     def _get_end_date(self) -> pendulum.date:
@@ -244,7 +232,7 @@ class SearchAnalytics(GoogleSearchConsole, CheckpointMixin, ABC):
 
             yield record
 
-    def _get_updated_state(
+    def get_updated_state(
         self,
         current_stream_state: MutableMapping[str, Any],
         latest_record: Mapping[str, Any],
@@ -272,7 +260,7 @@ class SearchAnalytics(GoogleSearchConsole, CheckpointMixin, ABC):
         }
         """
 
-        latest_benchmark = latest_record.get(self.cursor_field)
+        latest_benchmark = latest_record[self.cursor_field]
 
         site_url = latest_record.get("site_url")
         search_type = latest_record.get("search_type")
@@ -288,60 +276,72 @@ class SearchAnalytics(GoogleSearchConsole, CheckpointMixin, ABC):
 
         return current_stream_state
 
-    def read_records(self, **kwargs) -> Iterable[Mapping[str, Any]]:
-        for record in super().read_records(**kwargs):
-            self.state = self._get_updated_state(self.state, record)
-            yield record
+
+class SearchAnalyticsByDate(SearchAnalytics):
+    dimensions = ["date"]
+
+
+class SearchAnalyticsByCountry(SearchAnalytics):
+    dimensions = ["date", "country"]
+
+
+class SearchAnalyticsByDevice(SearchAnalytics):
+    dimensions = ["date", "device"]
+
+
+class SearchAnalyticsByPage(SearchAnalytics):
+    dimensions = ["date", "page"]
+
+
+class SearchAnalyticsByQuery(SearchAnalytics):
+    dimensions = ["date", "query"]
+
+
+class SearchAnalyticsAllFields(SearchAnalytics):
+    dimensions = ["date", "country", "device", "page", "query"]
 
 
 class SearchAnalyticsByCustomDimensions(SearchAnalytics):
-    # `date` is a cursor field therefore should be mandatory
-    DEFAULT_DIMENSIONS = ["date"]
-    DIMENSION_TO_PROPERTY_SCHEMA_MAP = {
+    dimension_to_property_schema_map = {
         "country": [{"country": {"type": ["null", "string"]}}],
-        "date": [{"date": {"type": ["null", "string"], "format": "date"}}],
+        "date": [],
         "device": [{"device": {"type": ["null", "string"]}}],
         "page": [{"page": {"type": ["null", "string"]}}],
         "query": [{"query": {"type": ["null", "string"]}}],
     }
 
-    primary_key = None
-
     def __init__(self, dimensions: List[str], *args, **kwargs):
         super(SearchAnalyticsByCustomDimensions, self).__init__(*args, **kwargs)
-        self.dimensions = dimensions + [dimension for dimension in self.DEFAULT_DIMENSIONS if dimension not in dimensions]
-        # Assign the dimensions as PK for the custom report stream.
-        # Site URL and Search Type are included in the API call thus affect the resulting data.
-        # `site_url` is a required URL param for making API calls;
-        # `search_type` remains a query param for historical reasons, we do not want to remove it to not break existing connections.
-        self.primary_key = self.dimensions + ["site_url", "search_type"]
+        self.dimensions = dimensions
 
     def get_json_schema(self) -> Mapping[str, Any]:
-        schema: Mapping[str, Any] = {
-            "$schema": "https://json-schema.org/draft-07/schema#",
-            "type": ["null", "object"],
-            "additionalProperties": True,
-            "properties": {
-                # metrics
-                "clicks": {"type": ["null", "integer"]},
-                "ctr": {"type": ["null", "number"], "multipleOf": 1e-25},
-                "impressions": {"type": ["null", "integer"]},
-                "position": {"type": ["null", "number"], "multipleOf": 1e-25},
-                # default fields
-                "search_type": {"type": ["null", "string"]},
-                "site_url": {"type": ["null", "string"]},
-            },
-        }
+        try:
+            return super(SearchAnalyticsByCustomDimensions, self).get_json_schema()
+        except FileNotFoundError:
+            schema: Mapping[str, Any] = {
+                "$schema": "http://json-schema.org/draft-07/schema#",
+                "type": ["null", "object"],
+                "additionalProperties": True,
+                "properties": {
+                    "clicks": {"type": ["null", "integer"]},
+                    "ctr": {"type": ["null", "number"], "multipleOf": 1e-25},
+                    "date": {"type": ["null", "string"], "format": "date"},
+                    "impressions": {"type": ["null", "integer"]},
+                    "position": {"type": ["null", "number"], "multipleOf": 1e-25},
+                    "search_type": {"type": ["null", "string"]},
+                    "site_url": {"type": ["null", "string"]},
+                },
+            }
 
-        # dimensions
-        dimension_properties = self.dimension_to_property_schema()
-        schema["properties"].update(dimension_properties)
-        return schema
+            dimension_properties = self.dimension_to_property_schema()
+            schema["properties"].update(dimension_properties)
+
+            return schema
 
     def dimension_to_property_schema(self) -> dict:
         properties = {}
         for dimension in sorted(self.dimensions):
-            fields = self.DIMENSION_TO_PROPERTY_SCHEMA_MAP[dimension]
+            fields = self.dimension_to_property_schema_map[dimension]
             for field in fields:
                 properties = {**properties, **field}
         return properties
