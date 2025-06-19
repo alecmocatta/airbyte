@@ -4,10 +4,8 @@
 
 package io.airbyte.integrations.source.oracle;
 
-import io.airbyte.cdk.integrations.base.ssh.SshTunnel;
-import org.junit.jupiter.api.Disabled;
+import io.airbyte.integrations.base.ssh.SshTunnel;
 
-@Disabled
 public class SshPasswordOracleSourceAcceptanceTest extends AbstractSshOracleSourceAcceptanceTest {
 
   @Override
