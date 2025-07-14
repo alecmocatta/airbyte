@@ -1,36 +1,42 @@
 # Snowflake Source
 
-This is the repository for the Snowflake source connector, written in Kotlin.
+## Documentation
+* [User Documentation](https://docs.airbyte.io/integrations/sources/snowflake)
 
-
-### Prerequisites
-**To iterate on this connector, make sure to complete this prerequisites section.**
-
-
-#### Build
-To build the connector:
+## Community Contributor
+1. Look at the integration documentation to see how to create a warehouse/database/schema/user/role for Airbyte to sync into.
+1. Create a file at `secrets/config.json` with the following format:
 ```
-./gradlew :airbyte-integrations:connectors:source-snowflake:build
+{
+  "host": "ACCOUNT.REGION.PROVIDER.snowflakecomputing.com",
+  "role": "AIRBYTE_ROLE",
+  "warehouse": "AIRBYTE_WAREHOUSE",
+  "database": "AIRBYTE_DATABASE",
+  "schema": "AIRBYTE_SCHEMA",
+  "credentials": {
+    "auth_type": "username/password",
+    "username": "AIRBYTE_USER",
+    "password": "SOMEPASSWORD"
+  }
+}
 ```
-
-#### Run
-Then run any of the connector commands as follows:
+3. Create a file at `secrets/config_auth.json` with the following format:
 ```
-docker run --rm airbyte/source-snowflake:dev spec
-docker run --rm -v $(pwd)/secrets:/secrets airbyte/source-snowflake:dev check --config /secrets/config.json
-docker run --rm -v $(pwd)/secrets:/secrets airbyte/source-snowflake:dev discover --config /secrets/config.json
-docker run --rm -v $(pwd)/secrets:/secrets -v $(pwd)/integration_tests:/integration_tests airbyte/source-snowflake:dev read --config /secrets/config.json --catalog /integration_tests/configured_catalog.json
+{
+  "host": "ACCOUNT.REGION.PROVIDER.snowflakecomputing.com",
+  "role": "AIRBYTE_ROLE",
+  "warehouse": "AIRBYTE_WAREHOUSE",
+  "database": "AIRBYTE_DATABASE",
+  "schema": "AIRBYTE_SCHEMA",
+  "credentials": {
+    "auth_type": "OAuth",
+    "client_id": "client_id",
+    "client_secret": "client_secret",
+    "refresh_token": "refresh_token"
+  }
+}
 ```
-
-## Testing
-### Unit Tests
-To run unit tests:
-```
-./gradlew :airbyte-integrations:connectors:source-snowflake:test
-```
-
-### Integration Tests
-To run integration tests:
-```
-./gradlew :airbyte-integrations:connectors:source-snowflake:integrationTest
-```
+## For Airbyte employees
+To be able to run integration tests locally:
+1. Put the contents of the `Source snowflake test creds (secrets/config.json)` secret on Lastpass into `secrets/config.json`.
+1. Put the contents of the `SECRET_SOURCE-SNOWFLAKE_OAUTH__CREDS (secrets/config_auth.json)` secret on Lastpass into `secrets/config_auth.json`.
