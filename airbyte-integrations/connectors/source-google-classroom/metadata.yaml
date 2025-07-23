@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-google-classroom
   githubIssueLabel: source-google-classroom
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Google Classroom
   releaseDate: 2024-10-26
   releaseStage: alpha

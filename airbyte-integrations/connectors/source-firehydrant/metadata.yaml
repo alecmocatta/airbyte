@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-firehydrant
   githubIssueLabel: source-firehydrant
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: FireHydrant
   releaseDate: 2024-11-08
   releaseStage: alpha

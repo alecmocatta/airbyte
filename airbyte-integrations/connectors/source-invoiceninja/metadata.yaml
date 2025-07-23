@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-invoiceninja
   githubIssueLabel: source-invoiceninja
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Invoiceninja
   releaseDate: 2024-11-07
   releaseStage: alpha

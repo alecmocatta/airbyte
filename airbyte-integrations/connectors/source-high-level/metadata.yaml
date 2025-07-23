@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-high-level
   githubIssueLabel: source-high-level
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: High Level
   releaseDate: 2024-08-23
   releaseStage: alpha

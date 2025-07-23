@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-persona
   githubIssueLabel: source-persona
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Persona
   releaseDate: 2024-10-03
   releaseStage: alpha

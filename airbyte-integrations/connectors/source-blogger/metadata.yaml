@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-blogger
   githubIssueLabel: source-blogger
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Blogger
   releaseDate: 2024-11-09
   releaseStage: alpha

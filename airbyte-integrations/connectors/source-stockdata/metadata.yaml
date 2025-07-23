@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-stockdata
   githubIssueLabel: source-stockdata
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: StockData
   releaseDate: 2024-11-08
   releaseStage: alpha

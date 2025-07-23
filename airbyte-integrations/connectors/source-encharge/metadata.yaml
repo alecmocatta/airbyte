@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-encharge
   githubIssueLabel: source-encharge
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Encharge
   releaseDate: 2024-11-08
   releaseStage: alpha

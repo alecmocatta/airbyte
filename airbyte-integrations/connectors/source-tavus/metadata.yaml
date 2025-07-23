@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-tavus
   githubIssueLabel: source-tavus
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Tavus
   releaseDate: 2025-04-05
   releaseStage: alpha

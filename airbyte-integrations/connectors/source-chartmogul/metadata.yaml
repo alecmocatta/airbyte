@@ -26,7 +26,7 @@ data:
   dockerRepository: airbyte/source-chartmogul
   githubIssueLabel: source-chartmogul
   icon: chartmogul.svg
-  license: ELv2
+  license: MIT
   name: Chartmogul
   releaseDate: 2022-01-10
   releases:

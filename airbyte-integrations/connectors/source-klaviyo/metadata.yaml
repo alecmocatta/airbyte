@@ -12,7 +12,7 @@ data:
   dockerRepository: airbyte/source-klaviyo
   githubIssueLabel: source-klaviyo
   icon: klaviyo.svg
-  license: ELv2
+  license: MIT
   maxSecondsBetweenMessages: 60
   name: Klaviyo
   remoteRegistries:

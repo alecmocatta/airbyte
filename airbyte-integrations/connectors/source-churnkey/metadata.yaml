@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-churnkey
   githubIssueLabel: source-churnkey
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: churnkey
   releaseDate: 2025-06-18
   releaseStage: alpha

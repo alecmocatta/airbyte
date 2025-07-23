@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-elasticemail
   githubIssueLabel: source-elasticemail
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Elasticemail
   releaseDate: 2024-11-08
   releaseStage: alpha

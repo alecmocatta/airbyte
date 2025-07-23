@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-smaily
   githubIssueLabel: source-smaily
   icon: smaily.svg
-  license: ELv2
+  license: MIT
   name: Smaily
   remoteRegistries:
     pypi:

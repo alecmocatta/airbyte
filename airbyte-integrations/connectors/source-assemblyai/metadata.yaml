@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-assemblyai
   githubIssueLabel: source-assemblyai
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: AssemblyAI
   releaseDate: 2025-04-05
   releaseStage: alpha

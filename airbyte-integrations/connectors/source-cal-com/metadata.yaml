@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-cal-com
   githubIssueLabel: source-cal-com
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Cal.com
   releaseDate: 2024-11-11
   releaseStage: alpha

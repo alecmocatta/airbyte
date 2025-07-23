@@ -24,7 +24,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/trello
   githubIssueLabel: source-trello
   icon: trello.svg
-  license: ELv2
+  license: MIT
   name: Trello
   releases:
     breakingChanges:

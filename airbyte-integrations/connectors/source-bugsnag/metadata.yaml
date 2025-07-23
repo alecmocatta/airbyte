@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-bugsnag
   githubIssueLabel: source-bugsnag
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Bugsnag
   releaseDate: 2024-10-16
   releaseStage: alpha

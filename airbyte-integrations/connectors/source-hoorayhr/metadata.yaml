@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-hoorayhr
   githubIssueLabel: source-hoorayhr
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: HoorayHR
   releaseDate: 2024-12-17
   releaseStage: alpha

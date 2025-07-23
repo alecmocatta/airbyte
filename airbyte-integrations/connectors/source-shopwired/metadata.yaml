@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-shopwired
   githubIssueLabel: source-shopwired
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: ShopWired
   releaseDate: 2025-04-06
   releaseStage: alpha

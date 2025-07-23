@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-microsoft-entra-id
   githubIssueLabel: source-microsoft-entra-id
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Microsoft Entra Id
   releaseDate: 2024-10-18
   releaseStage: alpha

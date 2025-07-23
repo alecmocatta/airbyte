@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-gitbook
   githubIssueLabel: source-gitbook
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: GitBook
   releaseDate: 2024-10-30
   releaseStage: alpha

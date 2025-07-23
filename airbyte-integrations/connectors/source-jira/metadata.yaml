@@ -16,7 +16,7 @@ data:
   erdUrl: https://dbdocs.io/airbyteio/source-jira?view=relationships
   githubIssueLabel: source-jira
   icon: jira.svg
-  license: ELv2
+  license: MIT
   maxSecondsBetweenMessages: 10800
   name: Jira
   remoteRegistries:

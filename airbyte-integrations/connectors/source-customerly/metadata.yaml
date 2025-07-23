@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-customerly
   githubIssueLabel: source-customerly
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Customerly
   releaseDate: 2025-03-18
   releaseStage: alpha

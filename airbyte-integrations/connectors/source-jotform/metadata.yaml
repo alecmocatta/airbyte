@@ -24,7 +24,7 @@ data:
   dockerRepository: airbyte/source-jotform
   githubIssueLabel: source-jotform
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Jotform
   releaseDate: 2024-09-12
   releaseStage: alpha

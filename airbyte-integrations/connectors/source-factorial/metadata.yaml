@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-factorial
   githubIssueLabel: source-factorial
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Factorial
   releaseDate: 2024-09-24
   releaseStage: alpha

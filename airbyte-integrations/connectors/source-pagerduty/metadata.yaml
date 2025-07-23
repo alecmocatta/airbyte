@@ -18,7 +18,7 @@ data:
   dockerRepository: airbyte/source-pagerduty
   githubIssueLabel: source-pagerduty
   icon: pagerduty.svg
-  license: ELv2
+  license: MIT
   name: Pagerduty
   releaseDate: 2023-10-10
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-repairshopr
   githubIssueLabel: source-repairshopr
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Repairshopr
   releaseDate: 2024-11-08
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-dbt
   githubIssueLabel: source-dbt
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: DBT
   releaseDate: 2024-08-22
   releaseStage: alpha

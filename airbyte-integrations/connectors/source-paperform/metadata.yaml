@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-paperform
   githubIssueLabel: source-paperform
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Paperform
   releaseDate: 2024-10-31
   releaseStage: alpha

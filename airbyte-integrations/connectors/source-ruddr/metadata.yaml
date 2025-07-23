@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-ruddr
   githubIssueLabel: source-ruddr
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Ruddr
   releaseDate: 2024-11-08
   releaseStage: alpha

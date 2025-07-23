@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-missive
   githubIssueLabel: source-missive
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Missive
   releaseDate: 2024-09-22
   releaseStage: alpha

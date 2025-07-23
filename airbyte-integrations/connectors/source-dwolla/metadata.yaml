@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-dwolla
   githubIssueLabel: source-dwolla
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Dwolla
   releaseDate: 2025-04-04
   releaseStage: alpha

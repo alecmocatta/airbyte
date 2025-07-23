@@ -13,7 +13,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/tempo
   githubIssueLabel: source-tempo
   icon: tempo.svg
-  license: ELv2
+  license: MIT
   name: Tempo
   releaseDate: 2021-11-08
   remoteRegistries:

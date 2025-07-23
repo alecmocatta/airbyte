@@ -20,7 +20,7 @@ data:
   dockerRepository: airbyte/source-younium
   githubIssueLabel: source-younium
   icon: younium.svg
-  license: ELv2
+  license: MIT
   name: Younium
   releaseDate: 2022-11-09
   releaseStage: alpha

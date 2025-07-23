@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-pexels-api
   githubIssueLabel: source-pexels-api
   icon: pexels.svg
-  license: ELv2
+  license: MIT
   name: Pexels API
   remoteRegistries:
     pypi:

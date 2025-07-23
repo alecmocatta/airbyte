@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-rollbar
   githubIssueLabel: source-rollbar
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Rollbar
   releaseDate: 2024-09-24
   releaseStage: alpha

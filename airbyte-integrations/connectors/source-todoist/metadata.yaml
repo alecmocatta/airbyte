@@ -23,7 +23,7 @@ data:
   dockerRepository: airbyte/source-todoist
   githubIssueLabel: source-todoist
   icon: todoist.svg
-  license: ELv2
+  license: MIT
   name: Todoist
   releaseDate: 2023-12-10
   releaseStage: alpha

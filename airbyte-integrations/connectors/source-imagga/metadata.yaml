@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-imagga
   githubIssueLabel: source-imagga
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Imagga
   releaseDate: 2025-04-05
   releaseStage: alpha
