@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-finnworlds
   githubIssueLabel: source-finnworlds
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Finnworlds
   releaseDate: 2024-10-25
   releaseStage: alpha

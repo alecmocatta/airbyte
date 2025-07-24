@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-workflowmax
   githubIssueLabel: source-workflowmax
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Workflowmax
   releaseDate: 2024-10-13
   releaseStage: alpha

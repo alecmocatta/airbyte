@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-ninjaone-rmm
   githubIssueLabel: source-ninjaone-rmm
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: NinjaOne RMM
   releaseDate: 2025-04-04
   releaseStage: alpha

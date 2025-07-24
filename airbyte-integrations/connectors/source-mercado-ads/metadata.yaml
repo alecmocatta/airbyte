@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-mercado-ads
   githubIssueLabel: source-mercado-ads
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Mercado Ads
   releaseDate: 2025-05-26
   releaseStage: alpha

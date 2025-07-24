@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-azure-table
   githubIssueLabel: source-azure-table
   icon: azureblobstorage.svg
-  license: ELv2
+  license: MIT
   name: Azure Table Storage
   remoteRegistries:
     pypi:

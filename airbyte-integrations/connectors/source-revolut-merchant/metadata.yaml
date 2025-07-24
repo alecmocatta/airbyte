@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-revolut-merchant
   githubIssueLabel: source-revolut-merchant
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Revolut Merchant
   releaseDate: 2024-10-27
   releaseStage: alpha

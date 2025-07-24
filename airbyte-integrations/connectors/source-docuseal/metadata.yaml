@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-docuseal
   githubIssueLabel: source-docuseal
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Docuseal
   releaseDate: 2025-04-01
   releaseStage: alpha

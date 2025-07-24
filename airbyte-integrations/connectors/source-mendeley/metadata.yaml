@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-mendeley
   githubIssueLabel: source-mendeley
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Mendeley
   releaseDate: 2025-04-08
   releaseStage: alpha

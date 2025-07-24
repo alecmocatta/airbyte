@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-youtube-data
   githubIssueLabel: source-youtube-data
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Youtube Data
   releaseDate: 2024-11-08
   releaseStage: alpha

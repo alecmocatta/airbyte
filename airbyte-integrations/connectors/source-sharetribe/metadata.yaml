@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-sharetribe
   githubIssueLabel: source-sharetribe
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Sharetribe
   releaseDate: 2024-10-03
   releaseStage: alpha

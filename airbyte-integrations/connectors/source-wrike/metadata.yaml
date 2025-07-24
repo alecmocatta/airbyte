@@ -22,7 +22,7 @@ data:
   dockerRepository: airbyte/source-wrike
   githubIssueLabel: source-wrike
   icon: wrike.svg
-  license: ELv2
+  license: MIT
   name: Wrike
   releaseDate: 2023-10-10
   releaseStage: alpha

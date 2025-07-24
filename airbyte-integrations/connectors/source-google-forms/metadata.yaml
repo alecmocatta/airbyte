@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-google-forms
   githubIssueLabel: source-google-forms
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Google Forms
   releaseDate: 2024-11-09
   releaseStage: alpha

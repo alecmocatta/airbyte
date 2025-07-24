@@ -16,7 +16,7 @@ data:
   erdUrl: https://dbdocs.io/airbyteio/source-github?view=relationships
   githubIssueLabel: source-github
   icon: github.svg
-  license: ELv2
+  license: MIT
   maxSecondsBetweenMessages: 3600
   name: GitHub
   remoteRegistries:

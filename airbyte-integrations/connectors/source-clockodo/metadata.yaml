@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-clockodo
   githubIssueLabel: source-clockodo
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Clockodo
   releaseDate: 2024-10-28
   releaseStage: alpha

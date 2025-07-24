@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-marketstack
   githubIssueLabel: source-marketstack
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Marketstack
   releaseDate: 2024-11-07
   releaseStage: alpha

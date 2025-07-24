@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-nylas
   githubIssueLabel: source-nylas
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Nylas
   releaseDate: 2024-09-03
   releaseStage: alpha

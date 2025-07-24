@@ -160,57 +160,26 @@ class ClickhouseAirbyteClient(
             log.info {
                 "Detected deduplication change for table $properTableName, applying deduplication changes"
             }
-            applyDeduplicationChanges(
-                stream,
-                properTableName,
-                columnNameMapping,
-                tableSchemaWithoutAirbyteColumns
-            )
-        }
-    }
-
-    private suspend fun applyDeduplicationChanges(
-        stream: DestinationStream,
-        properTableName: TableName,
-        columnNameMapping: ColumnNameMapping,
-        tableSchemaWithoutAirbyteColumns: List<ClickHouseColumn>
-    ) {
-        val tempTableName = tempTableNameGenerator.generate(properTableName)
-        execute(sqlGenerator.createNamespace(tempTableName.namespace))
-        execute(
-            sqlGenerator.createTable(
-                stream,
-                tempTableName,
-                columnNameMapping,
-                true,
-            ),
-        )
-        copyIntersectionColumn(
-            tableSchemaWithoutAirbyteColumns,
-            columnNameMapping,
-            properTableName,
-            tempTableName
-        )
-        execute(sqlGenerator.exchangeTable(tempTableName, properTableName))
-        execute(sqlGenerator.dropTable(tempTableName))
-    }
-
-    internal suspend fun copyIntersectionColumn(
-        tableSchemaWithoutAirbyteColumns: List<ClickHouseColumn>,
-        columnNameMapping: ColumnNameMapping,
-        properTableName: TableName,
-        tempTableName: TableName
-    ) {
-        val clickhouseColumnsName = tableSchemaWithoutAirbyteColumns.map { it.columnName }
-        execute(
-            sqlGenerator.copyTable(
-                ColumnNameMapping(
-                    columnNameMapping.filter { clickhouseColumnsName.contains(it.value) }
+            val tempTableName = tempTableNameGenerator.generate(properTableName)
+            execute(sqlGenerator.createNamespace(tempTableName.namespace))
+            execute(
+                sqlGenerator.createTable(
+                    stream,
+                    tempTableName,
+                    columnNameMapping,
+                    true,
                 ),
-                properTableName,
-                tempTableName,
-            ),
-        )
+            )
+            execute(
+                sqlGenerator.copyTable(
+                    columnNameMapping,
+                    properTableName,
+                    tempTableName,
+                ),
+            )
+            execute(sqlGenerator.exchangeTable(tempTableName, properTableName))
+            execute(sqlGenerator.dropTable(tempTableName))
+        }
     }
 
     internal fun getAirbyteSchemaWithClickhouseType(

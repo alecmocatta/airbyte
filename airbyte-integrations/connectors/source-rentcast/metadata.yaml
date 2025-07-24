@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-rentcast
   githubIssueLabel: source-rentcast
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: RentCast
   releaseDate: 2024-10-18
   releaseStage: alpha

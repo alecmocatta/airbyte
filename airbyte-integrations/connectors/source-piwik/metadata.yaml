@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-piwik
   githubIssueLabel: source-piwik
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Piwik
   releaseDate: 2024-09-14
   releaseStage: alpha

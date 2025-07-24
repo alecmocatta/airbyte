@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-katana
   githubIssueLabel: source-katana
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Katana
   releaseDate: 2024-10-12
   releaseStage: alpha

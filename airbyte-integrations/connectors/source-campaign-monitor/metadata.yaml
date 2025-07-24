@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-campaign-monitor
   githubIssueLabel: source-campaign-monitor
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Campaign Monitor
   releaseDate: 2024-10-05
   releaseStage: alpha

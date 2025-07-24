@@ -20,7 +20,7 @@ data:
   dockerRepository: airbyte/source-deputy
   githubIssueLabel: source-deputy
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Deputy
   releaseDate: 2024-10-27
   releaseStage: alpha

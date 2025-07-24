@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-opuswatch
   githubIssueLabel: source-opuswatch
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: OPUSWatch
   releaseDate: 2025-04-22
   releaseStage: alpha

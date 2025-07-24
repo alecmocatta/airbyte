@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-buzzsprout
   githubIssueLabel: source-buzzsprout
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Buzzsprout
   releaseDate: 2024-09-16
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-sage-hr
   githubIssueLabel: source-sage-hr
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Sage HR
   releaseDate: 2024-10-08
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-shortio
   githubIssueLabel: source-shortio
   icon: shortio.svg
-  license: ELv2
+  license: MIT
   name: Shortio
   releaseDate: 2023-08-02
   releaseStage: alpha
