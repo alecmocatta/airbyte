@@ -12,7 +12,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/pendo
   githubIssueLabel: source-pendo
   icon: pendo.svg
-  license: ELv2
+  license: MIT
   name: Pendo
   registryOverrides:
     cloud:

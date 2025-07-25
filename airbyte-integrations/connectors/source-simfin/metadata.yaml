@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-simfin
   githubIssueLabel: source-simfin
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: SimFin
   releaseDate: 2024-11-08
   releaseStage: alpha

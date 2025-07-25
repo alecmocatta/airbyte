@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-savvycal
   githubIssueLabel: source-savvycal
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: SavvyCal
   releaseDate: 2024-09-01
   releaseStage: alpha

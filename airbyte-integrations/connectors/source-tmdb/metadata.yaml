@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-tmdb
   githubIssueLabel: source-tmdb
   icon: tmdb.svg
-  license: ELv2
+  license: MIT
   name: TMDb
   remoteRegistries:
     pypi:

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-oncehub
   githubIssueLabel: source-oncehub
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Oncehub
   releaseDate: 2024-10-30
   releaseStage: alpha

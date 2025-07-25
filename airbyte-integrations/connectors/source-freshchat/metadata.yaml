@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-freshchat
   githubIssueLabel: source-freshchat
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Freshchat
   releaseDate: 2024-09-22
   releaseStage: alpha

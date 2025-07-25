@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-wufoo
   githubIssueLabel: source-wufoo
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Wufoo
   releaseDate: 2024-11-08
   releaseStage: alpha

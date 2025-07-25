@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-mailosaur
   githubIssueLabel: source-mailosaur
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Mailosaur
   releaseDate: 2024-11-04
   releaseStage: alpha

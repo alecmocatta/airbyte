@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-papersign
   githubIssueLabel: source-papersign
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Papersign
   releaseDate: 2024-11-08
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-mention
   githubIssueLabel: source-mention
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Mention
   releaseDate: 2024-10-12
   releaseStage: alpha

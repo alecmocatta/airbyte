@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-chargedesk
   githubIssueLabel: source-chargedesk
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Chargedesk
   releaseDate: 2024-10-18
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-google-tasks
   githubIssueLabel: source-google-tasks
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Google Tasks
   releaseDate: 2024-09-12
   releaseStage: alpha

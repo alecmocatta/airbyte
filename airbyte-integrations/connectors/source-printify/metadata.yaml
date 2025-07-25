@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-printify
   githubIssueLabel: source-printify
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Printify
   releaseDate: 2025-04-09
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-smartreach
   githubIssueLabel: source-smartreach
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Smartreach
   releaseDate: 2024-11-01
   releaseStage: alpha

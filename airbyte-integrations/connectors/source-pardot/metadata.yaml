@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-pardot
   githubIssueLabel: source-pardot
   icon: salesforcepardot.svg
-  license: ELv2
+  license: MIT
   name: Pardot
   remoteRegistries:
     pypi:

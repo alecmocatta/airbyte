@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-phyllo
   githubIssueLabel: source-phyllo
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Phyllo
   releaseDate: 2025-04-04
   releaseStage: alpha

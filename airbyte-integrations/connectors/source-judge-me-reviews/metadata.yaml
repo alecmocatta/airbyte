@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-judge-me-reviews
   githubIssueLabel: source-judge-me-reviews
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Judge.me Reviews
   releaseDate: 2025-06-18
   releaseStage: alpha

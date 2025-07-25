@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-pandadoc
   githubIssueLabel: source-pandadoc
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: PandaDoc
   releaseDate: 2024-10-21
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-agilecrm
   githubIssueLabel: source-agilecrm
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: AgileCRM
   releaseDate: 2024-11-08
   releaseStage: alpha

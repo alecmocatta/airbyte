@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-referralhero
   githubIssueLabel: source-referralhero
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: referralhero
   releaseDate: 2024-10-07
   releaseStage: alpha

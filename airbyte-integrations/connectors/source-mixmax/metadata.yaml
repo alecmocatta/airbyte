@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-mixmax
   githubIssueLabel: source-mixmax
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: MixMax
   releaseDate: 2024-09-26
   releaseStage: alpha

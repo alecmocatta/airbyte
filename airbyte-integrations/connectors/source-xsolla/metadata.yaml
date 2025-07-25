@@ -21,7 +21,7 @@ data:
   githubIssueLabel: source-xsolla
   icon: icon.svg
   connectorSubtype: api
-  license: ELv2
+  license: MIT
   name: Xsolla
   releaseDate: 2024-10-01
   releaseStage: alpha

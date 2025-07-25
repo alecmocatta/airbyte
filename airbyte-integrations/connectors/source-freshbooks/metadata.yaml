@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-freshbooks
   githubIssueLabel: source-freshbooks
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: FreshBooks
   releaseDate: 2024-10-27
   releaseStage: alpha

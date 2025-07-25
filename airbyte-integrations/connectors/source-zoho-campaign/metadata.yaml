@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-zoho-campaign
   githubIssueLabel: source-zoho-campaign
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Zoho Campaign
   releaseDate: 2024-10-14
   releaseStage: alpha
