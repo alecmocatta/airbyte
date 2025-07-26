@@ -26,7 +26,7 @@ data:
   dockerRepository: airbyte/source-dolibarr
   githubIssueLabel: source-dolibarr
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Dolibarr
   releaseDate: 2025-06-05
   releaseStage: alpha

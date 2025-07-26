@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-flowlu
   githubIssueLabel: source-flowlu
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Flowlu
   releaseDate: 2024-11-11
   releaseStage: alpha

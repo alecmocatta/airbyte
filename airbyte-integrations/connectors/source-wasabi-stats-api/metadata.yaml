@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-wasabi-stats-api
   githubIssueLabel: source-wasabi-stats-api
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Wasabi
   releaseDate: 2024-10-25
   releaseStage: alpha

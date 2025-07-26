@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-guru
   githubIssueLabel: source-guru
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Guru
   releaseDate: 2024-08-31
   releaseStage: alpha

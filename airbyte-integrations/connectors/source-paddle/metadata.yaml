@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-paddle
   githubIssueLabel: source-paddle
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Paddle
   releaseDate: 2025-04-04
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-tinyemail
   githubIssueLabel: source-tinyemail
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Tinyemail
   releaseDate: 2024-11-08
   releaseStage: alpha

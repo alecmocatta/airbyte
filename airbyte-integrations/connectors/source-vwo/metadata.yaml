@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-vwo
   githubIssueLabel: source-vwo
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: VWO
   releaseDate: 2024-09-23
   releaseStage: alpha

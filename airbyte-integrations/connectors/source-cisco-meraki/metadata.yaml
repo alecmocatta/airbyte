@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-cisco-meraki
   githubIssueLabel: source-cisco-meraki
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Cisco Meraki
   releaseDate: 2025-04-01
   releaseStage: alpha

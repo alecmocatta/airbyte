@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-safetyculture
   githubIssueLabel: source-safetyculture
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: SafetyCulture
   releaseDate: 2024-10-04
   releaseStage: alpha

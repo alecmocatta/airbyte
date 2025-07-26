@@ -15,7 +15,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/glassfrog
   githubIssueLabel: source-glassfrog
   icon: glassfrog.svg
-  license: ELv2
+  license: MIT
   name: Glassfrog
   registryOverrides:
     cloud:

@@ -19,7 +19,7 @@ data:
   dockerRepository: airbyte/source-flexport
   githubIssueLabel: source-flexport
   icon: flexport.svg
-  license: ELv2
+  license: MIT
   name: Flexport
   releaseDate: 2021-12-14
   releaseStage: alpha

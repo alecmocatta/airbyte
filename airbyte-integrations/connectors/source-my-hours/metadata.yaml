@@ -23,7 +23,7 @@ data:
   dockerRepository: airbyte/source-my-hours
   githubIssueLabel: source-my-hours
   icon: my-hours.svg
-  license: ELv2
+  license: MIT
   name: My Hours
   releaseDate: 2021-12-21
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-openaq
   githubIssueLabel: source-openaq
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: OpenAQ
   releaseDate: 2024-10-19
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-basecamp
   githubIssueLabel: source-basecamp
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Basecamp
   releaseDate: 2024-08-12
   releaseStage: alpha

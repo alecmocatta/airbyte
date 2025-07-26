@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-bitly
   githubIssueLabel: source-bitly
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Bitly
   releaseDate: 2024-09-01
   releaseStage: alpha

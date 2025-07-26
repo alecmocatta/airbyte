@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-appcues
   githubIssueLabel: source-appcues
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Appcues
   releaseDate: 2024-09-03
   releaseStage: alpha

@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-kissmetrics
   githubIssueLabel: source-kissmetrics
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Kissmetrics
   releaseDate: 2024-09-21
   releaseStage: alpha

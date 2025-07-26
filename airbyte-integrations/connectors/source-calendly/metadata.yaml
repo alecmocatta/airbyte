@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-calendly
   githubIssueLabel: source-calendly
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Calendly
   releaseDate: 2025-01-27
   releaseStage: alpha

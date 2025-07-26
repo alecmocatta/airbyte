@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-vantage
   githubIssueLabel: source-vantage
   icon: vantage.svg
-  license: ELv2
+  license: MIT
   name: Vantage
   remoteRegistries:
     pypi:

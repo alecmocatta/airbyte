@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-perigon
   githubIssueLabel: source-perigon
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Perigon
   releaseDate: 2025-04-06
   releaseStage: alpha

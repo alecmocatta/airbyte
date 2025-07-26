@@ -22,7 +22,7 @@ data:
           memory_request: 2560Mi
   githubIssueLabel: source-airtable
   icon: airtable.svg
-  license: ELv2
+  license: MIT
   maxSecondsBetweenMessages: 5400
   name: Airtable
   remoteRegistries:

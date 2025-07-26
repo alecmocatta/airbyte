@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-zapsign
   githubIssueLabel: source-zapsign
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: ZapSign
   releaseDate: 2025-04-04
   releaseStage: alpha

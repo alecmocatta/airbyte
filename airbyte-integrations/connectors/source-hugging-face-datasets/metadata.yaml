@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-hugging-face-datasets
   githubIssueLabel: source-hugging-face-datasets
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Hugging Face - Datasets
   releaseDate: 2024-11-28
   releaseStage: alpha

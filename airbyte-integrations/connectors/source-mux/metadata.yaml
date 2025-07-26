@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-mux
   githubIssueLabel: source-mux
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Mux
   releaseDate: 2024-09-27
   releaseStage: alpha

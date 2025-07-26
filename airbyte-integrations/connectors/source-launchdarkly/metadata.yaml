@@ -14,7 +14,7 @@ data:
   dockerRepository: airbyte/source-launchdarkly
   githubIssueLabel: source-launchdarkly
   icon: launchdarkly.svg
-  license: ELv2
+  license: MIT
   name: LaunchDarkly
   remoteRegistries:
     pypi:
