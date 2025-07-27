@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-veeqo
   githubIssueLabel: source-veeqo
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Veeqo
   releaseDate: 2024-10-17
   releaseStage: alpha

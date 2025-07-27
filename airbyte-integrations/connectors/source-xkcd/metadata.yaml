@@ -9,7 +9,7 @@ data:
   dockerRepository: airbyte/source-xkcd
   githubIssueLabel: source-xkcd
   icon: xkcd.svg
-  license: ELv2
+  license: MIT
   name: Xkcd
   releaseDate: 2022-10-17
   remoteRegistries:
