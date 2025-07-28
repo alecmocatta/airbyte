@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-appfigures
   githubIssueLabel: source-appfigures
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Appfigures
   releaseDate: 2024-09-08
   releaseStage: alpha

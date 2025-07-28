@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-svix
   githubIssueLabel: source-svix
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Svix
   releaseDate: 2025-04-06
   releaseStage: alpha
