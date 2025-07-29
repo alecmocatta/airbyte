@@ -14,7 +14,7 @@ data:
   dockerRepository: airbyte/source-mailerlite
   githubIssueLabel: source-mailerlite
   icon: mailerlite.svg
-  license: ELv2
+  license: MIT
   name: MailerLite
   releases:
     breakingChanges:

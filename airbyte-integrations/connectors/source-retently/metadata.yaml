@@ -15,7 +15,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/retently
   githubIssueLabel: source-retently
   icon: retently.svg
-  license: ELv2
+  license: MIT
   name: Retently
   registryOverrides:
     cloud:

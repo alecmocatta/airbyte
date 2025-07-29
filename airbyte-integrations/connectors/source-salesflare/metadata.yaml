@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-salesflare
   githubIssueLabel: source-salesflare
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Salesflare
   releaseDate: 2024-11-07
   releaseStage: alpha

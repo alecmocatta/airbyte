@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-shipstation
   githubIssueLabel: source-shipstation
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Shipstation
   releaseDate: 2025-03-13
   releaseStage: alpha

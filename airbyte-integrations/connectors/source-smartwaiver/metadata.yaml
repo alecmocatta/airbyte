@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-smartwaiver
   githubIssueLabel: source-smartwaiver
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Smartwaiver
   releaseDate: 2024-10-09
   releaseStage: alpha

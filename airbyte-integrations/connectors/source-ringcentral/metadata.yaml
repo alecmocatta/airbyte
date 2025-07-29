@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-ringcentral
   githubIssueLabel: source-ringcentral
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Ringcentral
   remoteRegistries:
     pypi:
