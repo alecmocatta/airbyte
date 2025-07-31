@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-convex
   githubIssueLabel: destination-convex
   icon: convex.svg
-  license: ELv2
+  license: MIT
   name: Convex
   registryOverrides:
     cloud:

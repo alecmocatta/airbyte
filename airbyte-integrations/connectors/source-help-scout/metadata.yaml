@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-help-scout
   githubIssueLabel: source-help-scout
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Help Scout
   releaseDate: 2025-01-28
   releaseStage: alpha
