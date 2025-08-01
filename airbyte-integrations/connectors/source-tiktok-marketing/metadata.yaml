@@ -16,7 +16,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/tiktok-marketing
   githubIssueLabel: source-tiktok-marketing
   icon: tiktok.svg
-  license: ELv2
+  license: MIT
   maxSecondsBetweenMessages: 86400
   name: TikTok Marketing
   registryOverrides:

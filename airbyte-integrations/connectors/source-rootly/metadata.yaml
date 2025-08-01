@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-rootly
   githubIssueLabel: source-rootly
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Rootly
   releaseDate: 2024-10-09
   releaseStage: alpha

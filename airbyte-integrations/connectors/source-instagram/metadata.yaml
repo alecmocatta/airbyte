@@ -11,7 +11,7 @@ data:
   dockerRepository: airbyte/source-instagram
   githubIssueLabel: source-instagram
   icon: instagram.svg
-  license: ELv2
+  license: MIT
   maxSecondsBetweenMessages: 86400
   name: Instagram
   remoteRegistries:

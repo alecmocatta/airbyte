@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-appstore-singer
   githubIssueLabel: source-appstore-singer
   icon: appstore.svg
-  license: ELv2
+  license: MIT
   name: Appstore
   remoteRegistries:
     pypi:
