@@ -15,7 +15,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/file
   githubIssueLabel: source-file
   icon: file.svg
-  license: ELv2
+  license: MIT
   maxSecondsBetweenMessages: 5400
   name: File (CSV, JSON, Excel, Feather, Parquet)
   remoteRegistries:

@@ -7,7 +7,7 @@ data:
   dockerRepository: airbyte/source-kyve
   githubIssueLabel: source-kyve
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: KYVE
   remoteRegistries:
     pypi:

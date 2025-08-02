@@ -11,7 +11,7 @@ data:
   dockerRepository: airbyte/source-recharge
   githubIssueLabel: source-recharge
   icon: recharge.svg
-  license: ELv2
+  license: MIT
   maxSecondsBetweenMessages: 1
   name: Recharge
   remoteRegistries:
