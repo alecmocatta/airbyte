@@ -8,7 +8,7 @@ data:
   dockerImageTag: 0.1.48
   dockerRepository: airbyte/source-firebase-realtime-database
   githubIssueLabel: source-firebase-realtime-database
-  license: ELv2
+  license: MIT
   name: Firebase Realtime Database
   remoteRegistries:
     pypi:
