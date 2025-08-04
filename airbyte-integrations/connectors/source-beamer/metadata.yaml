@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-beamer
   githubIssueLabel: source-beamer
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Beamer
   releaseDate: 2024-09-17
   releaseStage: alpha

@@ -30,7 +30,7 @@ data:
   dockerRepository: airbyte/source-aws-cloudtrail
   githubIssueLabel: source-aws-cloudtrail
   icon: aws-cloudtrail.svg
-  license: ELv2
+  license: MIT
   name: Aws Cloudtrail
   releaseStage: alpha
   releaseDate: 2021-06-23

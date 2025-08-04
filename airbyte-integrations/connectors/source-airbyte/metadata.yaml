@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-airbyte
   githubIssueLabel: source-airbyte
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Airbyte
   releaseDate: 2024-08-27
   releaseStage: alpha
