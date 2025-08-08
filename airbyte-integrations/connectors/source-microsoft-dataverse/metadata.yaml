@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-microsoft-dataverse
   githubIssueLabel: source-microsoft-dataverse
   icon: microsoftdataverse.svg
-  license: ELv2
+  license: MIT
   name: Microsoft Dataverse
   remoteRegistries:
     pypi:

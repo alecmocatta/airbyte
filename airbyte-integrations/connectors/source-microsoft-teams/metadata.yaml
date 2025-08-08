@@ -23,7 +23,7 @@ data:
   dockerRepository: airbyte/source-microsoft-teams
   githubIssueLabel: source-microsoft-teams
   icon: microsoft-teams.svg
-  license: ELv2
+  license: MIT
   name: Microsoft Teams
   releaseDate: 2020-12-21
   releaseStage: alpha
