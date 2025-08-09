@@ -14,7 +14,7 @@ data:
   dockerRepository: airbyte/source-spacex-api
   githubIssueLabel: source-spacex-api
   icon: spacex.svg
-  license: ELv2
+  license: MIT
   name: SpaceX API
   remoteRegistries:
     pypi:
