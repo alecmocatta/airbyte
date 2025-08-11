@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-amazon-sqs
   githubIssueLabel: destination-amazon-sqs
   icon: awssqs.svg
-  license: ELv2
+  license: MIT
   name: Amazon SQS
   registryOverrides:
     cloud:
