@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-scylla
   githubIssueLabel: destination-scylla
   icon: scylla.svg
-  license: ELv2
+  license: MIT
   name: Scylla
   registryOverrides:
     cloud:

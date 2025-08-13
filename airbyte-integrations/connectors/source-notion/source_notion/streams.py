@@ -376,9 +376,7 @@ class Blocks(HttpSubStream, IncrementalNotionStream):
             return
 
         records = super().read_records(**kwargs)
-        for sequence_number, record in enumerate(records):
-            if "parent" in record:
-                record["parent"]["sequence_number"] = sequence_number
+        for record in records:
             if record.get("has_children", False):
                 # do the depth first traversal recursive call, get children blocks
                 self.block_id_stack.append(record["id"])
