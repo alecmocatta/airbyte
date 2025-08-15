@@ -20,7 +20,7 @@ data:
   dockerRepository: airbyte/source-workramp
   githubIssueLabel: source-workramp
   icon: workramp.svg
-  license: ELv2
+  license: MIT
   name: Workramp
   releaseDate: 2022-01-02
   releaseStage: alpha
