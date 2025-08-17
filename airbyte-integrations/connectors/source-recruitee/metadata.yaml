@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-recruitee
   githubIssueLabel: source-recruitee
   icon: recruitee.svg
-  license: ELv2
+  license: MIT
   name: Recruitee
   remoteRegistries:
     pypi:

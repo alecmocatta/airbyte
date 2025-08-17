@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-tplcentral
   githubIssueLabel: source-tplcentral
   icon: tplcentral.svg
-  license: ELv2
+  license: MIT
   name: TPLcentral
   remoteRegistries:
     pypi:
