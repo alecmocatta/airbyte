@@ -821,8 +821,7 @@ definitions:
       type: DeclarativeStream
       name: product_availability
       primary_key:
-        - ID        # Product ID (required)
-        - Location  # Location name (required)
+        - ID
       retriever:
         type: SimpleRetriever
         requester:
@@ -5305,7 +5304,9 @@ schemas:
           - number
           - "null"
       Location:
-        type: string
+        type:
+          - string
+          - "null"
       Name:
         type:
           - string
@@ -5328,7 +5329,6 @@ schemas:
           - "null"
     required:
       - ID
-      - Location  # Add this to required fields
 
 api_budget:
   type: HTTPAPIBudget

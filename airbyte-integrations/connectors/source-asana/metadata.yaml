@@ -32,7 +32,7 @@ data:
   dockerRepository: airbyte/source-asana
   githubIssueLabel: source-asana
   icon: asana.svg
-  license: ELv2
+  license: MIT
   name: Asana
   releaseDate: 2021-05-25
   releaseStage: beta
