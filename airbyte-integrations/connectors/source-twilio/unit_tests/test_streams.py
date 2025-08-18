@@ -42,11 +42,45 @@ TEST_CONFIG.update(
     }
 )
 
-TEST_INSTANCE = SourceTwilio(TEST_CONFIG, None, None)
+TEST_INSTANCE = SourceTwilio()
 
 
 class TestTwilioStream:
     CONFIG = {"authenticator": TEST_CONFIG.get("authenticator")}
+
+    @pytest.mark.parametrize(
+        "stream_cls, expected",
+        [
+            (Accounts, "accounts"),
+        ],
+    )
+    def test_data_field(self, stream_cls, expected):
+        stream = stream_cls(**self.CONFIG)
+        result = stream.data_field
+        assert result == expected
+
+    @pytest.mark.parametrize(
+        "stream_cls, expected",
+        [
+            (Accounts, ["name"]),
+        ],
+    )
+    def test_changeable_fields(self, stream_cls, expected):
+        with patch.object(Accounts, "changeable_fields", ["name"]):
+            stream = stream_cls(**self.CONFIG)
+            result = stream.changeable_fields
+            assert result == expected
+
+    @pytest.mark.parametrize(
+        "stream_cls, expected",
+        [
+            (Accounts, "Accounts.json"),
+        ],
+    )
+    def test_path(self, stream_cls, expected):
+        stream = stream_cls(**self.CONFIG)
+        result = stream.path()
+        assert result == expected
 
     @pytest.mark.parametrize(
         "stream_cls, test_response, expected",
@@ -95,8 +129,7 @@ class TestTwilioStream:
         test_headers = {"Retry-After": expected}
         requests_mock.get(url, headers=test_headers)
         response = requests.get(url)
-        response.status_code = 429
-        result = stream.get_backoff_strategy().backoff_time(response, 1)
+        result = stream.backoff_time(response)
         assert result == float(expected)
 
     @pytest.mark.parametrize(
