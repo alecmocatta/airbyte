@@ -8,7 +8,7 @@ data:
   dockerRepository: airbyte/destination-redis
   githubIssueLabel: destination-redis
   icon: redis.svg
-  license: ELv2
+  license: MIT
   name: Redis
   registryOverrides:
     cloud:
