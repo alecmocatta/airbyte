@@ -8,7 +8,7 @@ data:
   dockerRepository: airbyte/destination-elasticsearch
   githubIssueLabel: destination-elasticsearch
   icon: elasticsearch.svg
-  license: ELv2
+  license: MIT
   name: ElasticSearch
   registryOverrides:
     cloud:

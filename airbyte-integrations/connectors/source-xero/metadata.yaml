@@ -35,7 +35,7 @@ data:
   dockerRepository: airbyte/source-xero
   githubIssueLabel: source-xero
   icon: xero.svg
-  license: ELv2
+  license: MIT
   name: Xero
   releaseDate: 2021-11-11
   releaseStage: beta
