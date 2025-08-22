@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-surveycto
   githubIssueLabel: source-surveycto
   icon: surveycto.svg
-  license: ELv2
+  license: MIT
   name: SurveyCTO
   remoteRegistries:
     pypi:
