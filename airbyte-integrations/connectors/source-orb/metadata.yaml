@@ -8,7 +8,7 @@ data:
   dockerRepository: airbyte/source-orb
   githubIssueLabel: source-orb
   icon: orb.svg
-  license: ELv2
+  license: MIT
   name: Orb
   remoteRegistries:
     pypi:
