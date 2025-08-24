@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-secoda
   githubIssueLabel: source-secoda
   icon: secoda.svg
-  license: ELv2
+  license: MIT
   name: Secoda
   remoteRegistries:
     pypi:
