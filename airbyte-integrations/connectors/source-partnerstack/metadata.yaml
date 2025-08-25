@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-partnerstack
   githubIssueLabel: source-partnerstack
   icon: partnerstack.svg
-  license: ELv2
+  license: MIT
   name: PartnerStack
   remoteRegistries:
     pypi:

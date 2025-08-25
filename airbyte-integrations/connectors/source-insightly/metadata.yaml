@@ -15,7 +15,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/insightly
   githubIssueLabel: source-insightly
   icon: insightly.svg
-  license: ELv2
+  license: MIT
   name: Insightly
   registryOverrides:
     cloud:
