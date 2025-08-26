@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-rocket-chat
   githubIssueLabel: source-rocket-chat
   icon: rocket-chat.svg
-  license: ELv2
+  license: MIT
   name: Rocket.chat
   remoteRegistries:
     pypi:
