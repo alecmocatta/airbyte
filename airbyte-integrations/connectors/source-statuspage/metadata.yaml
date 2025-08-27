@@ -20,7 +20,7 @@ data:
   dockerRepository: airbyte/source-statuspage
   githubIssueLabel: source-statuspage
   icon: statuspage.svg
-  license: ELv2
+  license: MIT
   name: Statuspage
   releaseDate: 2022-10-30
   releaseStage: alpha
