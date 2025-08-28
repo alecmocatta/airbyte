@@ -24,7 +24,7 @@ data:
   dockerRepository: airbyte/source-microsoft-onedrive
   githubIssueLabel: source-microsoft-onedrive
   icon: microsoft-onedrive.svg
-  license: ELv2
+  license: MIT
   name: Microsoft OneDrive
   supportLevel: community
   releaseStage: alpha

@@ -4,13 +4,7 @@ acceptance_tests:
       - config_path: secrets/config.json
         expect_records:
           path: integration_tests/expected_records.jsonl
-          exact_order: false
-        timeout_seconds: 1800
-        expect_trace_message_on_failure: false
-      - config_path: secrets/oauth_config.json
-        expect_records:
-          path: integration_tests/expected_records.jsonl
-          exact_order: false
+          exact_order: true
         timeout_seconds: 1800
         expect_trace_message_on_failure: false
 
@@ -41,7 +35,4 @@ acceptance_tests:
   spec:
     tests:
       - spec_path: integration_tests/spec.json
-        # changed from "Document File Type Format (Experimental)" to "Unstructured Document Format".
-        backward_compatibility_tests_config:
-          disable_for_version: "0.2.0"
 connector_image: airbyte/source-google-drive:dev

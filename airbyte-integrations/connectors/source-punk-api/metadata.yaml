@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-punk-api
   githubIssueLabel: source-punk-api
   icon: punkapi.svg
-  license: ELv2
+  license: MIT
   name: Punk API
   remoteRegistries:
     pypi:

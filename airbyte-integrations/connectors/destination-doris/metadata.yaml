@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-doris
   githubIssueLabel: destination-doris
   icon: apachedoris.svg
-  license: ELv2
+  license: MIT
   name: Apache Doris
   registryOverrides:
     cloud:
