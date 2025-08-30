@@ -18,7 +18,7 @@ data:
   dockerRepository: airbyte/source-hellobaton
   githubIssueLabel: source-hellobaton
   icon: hellobaton.svg
-  license: ELv2
+  license: MIT
   name: Hellobaton
   releaseDate: 2022-01-14
   releaseStage: alpha

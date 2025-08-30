@@ -16,7 +16,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/destinations/csv
   githubIssueLabel: destination-csv
   icon: file-csv.svg
-  license: ELv2
+  license: MIT
   name: Local CSV
   registryOverrides:
     cloud:
