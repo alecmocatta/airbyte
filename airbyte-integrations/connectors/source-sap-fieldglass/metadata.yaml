@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-sap-fieldglass
   githubIssueLabel: source-sap-fieldglass
   icon: sapfieldglass.svg
-  license: ELv2
+  license: MIT
   name: SAP Fieldglass
   remoteRegistries:
     pypi:

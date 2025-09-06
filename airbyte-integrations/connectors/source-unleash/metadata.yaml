@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-unleash
   githubIssueLabel: source-unleash
   icon: unleash.svg
-  license: ELv2
+  license: MIT
   name: Unleash
   remoteRegistries:
     pypi:
