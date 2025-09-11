@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-talkdesk-explore
   githubIssueLabel: source-talkdesk-explore
   icon: talkdesk-explore.svg
-  license: ELv2
+  license: MIT
   name: TalkDesk Explore
   remoteRegistries:
     pypi:
