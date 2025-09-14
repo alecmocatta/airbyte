@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-databend
   githubIssueLabel: destination-databend
   icon: databend.svg
-  license: ELv2
+  license: MIT
   name: Databend
   registryOverrides:
     cloud:
