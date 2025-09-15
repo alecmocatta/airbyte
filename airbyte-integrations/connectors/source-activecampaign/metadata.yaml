@@ -19,7 +19,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/activecampaign
   githubIssueLabel: source-activecampaign
   icon: activecampaign.svg
-  license: ELv2
+  license: MIT
   name: ActiveCampaign
   releaseDate: 2022-10-25
   releaseStage: alpha
