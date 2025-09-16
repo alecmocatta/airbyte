@@ -17,7 +17,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/destinations/pgvector
   githubIssueLabel: destination-pgvector
   icon: pgvector.svg
-  license: ELv2
+  license: MIT
   name: PGVector
   remoteRegistries:
     pypi:
