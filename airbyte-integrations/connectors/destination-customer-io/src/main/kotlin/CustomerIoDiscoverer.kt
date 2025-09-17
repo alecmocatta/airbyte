@@ -13,9 +13,10 @@ import io.airbyte.cdk.load.data.IntegerType
 import io.airbyte.cdk.load.data.ObjectType
 import io.airbyte.cdk.load.data.StringType
 import io.airbyte.cdk.load.discover.DestinationDiscoverer
+import kotlin.String
 
-class CustomerIoDiscoverer() : DestinationDiscoverer {
-    override fun discover(): DestinationDiscoverCatalog {
+class CustomerIoDiscoverer() : DestinationDiscoverer<CustomerIoConfiguration> {
+    override fun discover(config: CustomerIoConfiguration): DestinationDiscoverCatalog {
         return DestinationDiscoverCatalog(
             listOf(
                 DestinationOperation(
@@ -29,7 +30,7 @@ class CustomerIoDiscoverer() : DestinationDiscoverer {
                         additionalProperties = true,
                         required = listOf("person_email"),
                     ),
-                    matchingKeys = emptyList()
+                    matchingKeys = emptyList<List<String>>()
                 ),
                 DestinationOperation(
                     "person_event",
@@ -45,7 +46,7 @@ class CustomerIoDiscoverer() : DestinationDiscoverer {
                         additionalProperties = true,
                         required = listOf("person_email", "event_name"),
                     ),
-                    matchingKeys = emptyList()
+                    matchingKeys = emptyList<List<String>>()
                 )
             )
         )
