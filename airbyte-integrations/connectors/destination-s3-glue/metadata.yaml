@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-s3-glue
   githubIssueLabel: destination-s3-glue
   icon: s3-glue.svg
-  license: ELv2
+  license: MIT
   name: S3 Glue
   registryOverrides:
     cloud:
