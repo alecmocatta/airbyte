@@ -42,17 +42,8 @@ class ClickhouseSqlGenerator(
     val clickhouseConfiguration: ClickhouseConfiguration,
 ) {
 
-    /**
-     * This extension is here to avoid writing `.also { log.info { it }}` for every returned string
-     * we want to log
-     */
-    private fun String.andLog(): String {
-        log.info { this }
-        return this
-    }
-
     fun createNamespace(namespace: String): String {
-        return "CREATE DATABASE IF NOT EXISTS `$namespace`;".andLog()
+        return "CREATE DATABASE IF NOT EXISTS `$namespace`;"
     }
 
     fun createTable(
@@ -97,9 +88,7 @@ class ClickhouseSqlGenerator(
             } else {
                 pksAsString
             }})
-            """
-            .trimIndent()
-            .andLog()
+            """.trimIndent()
     }
 
     internal fun extractPks(
@@ -119,15 +108,13 @@ class ClickhouseSqlGenerator(
     }
 
     fun dropTable(tableName: TableName): String =
-        "DROP TABLE IF EXISTS `${tableName.namespace}`.`${tableName.name}`;".andLog()
+        "DROP TABLE IF EXISTS `${tableName.namespace}`.`${tableName.name}`;"
 
     fun exchangeTable(sourceTableName: TableName, targetTableName: TableName): String =
         """
         EXCHANGE TABLES `${sourceTableName.namespace}`.`${sourceTableName.name}`
             AND `${targetTableName.namespace}`.`${targetTableName.name}`;
-        """
-            .trimIndent()
-            .andLog()
+        """.trimIndent()
 
     fun copyTable(
         columnNameMapping: ColumnNameMapping,
@@ -152,9 +139,7 @@ class ClickhouseSqlGenerator(
                 $COLUMN_NAME_AB_GENERATION_ID,
                 $columnNames
             FROM `${sourceTableName.namespace}`.`${sourceTableName.name}`
-            """
-            .trimIndent()
-            .andLog()
+            """.trimIndent()
     }
 
     fun upsertTable(
@@ -251,9 +236,7 @@ class ClickhouseSqlGenerator(
                  new_record.$COLUMN_NAME_AB_EXTRACTED_AT,
                  new_record.$COLUMN_NAME_AB_GENERATION_ID
                );
-               """
-            .trimIndent()
-            .andLog()
+               """.trimIndent()
     }
 
     /**
@@ -310,9 +293,7 @@ class ClickhouseSqlGenerator(
                SELECT $columnList $COLUMN_NAME_AB_META, $COLUMN_NAME_AB_RAW_ID, $COLUMN_NAME_AB_EXTRACTED_AT, $COLUMN_NAME_AB_GENERATION_ID
                FROM numbered_rows
                WHERE row_number = 1
-               """
-            .trimIndent()
-            .andLog()
+               """.trimIndent()
     }
 
     fun countTable(
@@ -321,9 +302,7 @@ class ClickhouseSqlGenerator(
     ): String =
         """
         SELECT count(1) $alias FROM `${tableName.namespace}`.`${tableName.name}`;
-    """
-            .trimMargin()
-            .andLog()
+    """.trimMargin()
 
     fun getGenerationId(
         tableName: TableName,
@@ -331,9 +310,7 @@ class ClickhouseSqlGenerator(
     ): String =
         """
         SELECT $COLUMN_NAME_AB_GENERATION_ID $alias FROM `${tableName.namespace}`.`${tableName.name}` LIMIT 1;
-    """
-            .trimIndent()
-            .andLog()
+    """.trimIndent()
 
     private fun columnsAndTypes(
         stream: DestinationStream,
@@ -354,31 +331,44 @@ class ClickhouseSqlGenerator(
             .joinToString(",\n")
     }
 
+    fun wrapInTransaction(vararg sqlStatements: String): String {
+        val builder = StringBuilder()
+        builder.append("BEGIN TRANSACTION;\n")
+        sqlStatements.forEach {
+            builder.append(it)
+            // No semicolon - statements already end with a semicolon
+            builder.append("\n")
+        }
+        builder.append("COMMIT TRANSACTION;\n")
+
+        return builder.toString()
+    }
+
     fun alterTable(alterationSummary: AlterationSummary, tableName: TableName): String {
         val builder =
             StringBuilder()
                 .append("ALTER TABLE `${tableName.namespace}`.`${tableName.name}`")
                 .appendLine()
         alterationSummary.added.forEach { (columnName, columnType) ->
-            builder.append(" ADD COLUMN `$columnName` $columnType,")
+            builder.append(" ADD COLUMN `$columnName` ${columnType.sqlNullable()},")
         }
         alterationSummary.modified.forEach { (columnName, columnType) ->
-            builder.append(" MODIFY COLUMN `$columnName` $columnType,")
+            builder.append(" MODIFY COLUMN `$columnName` ${columnType.sqlNullable()},")
         }
         alterationSummary.deleted.forEach { columnName ->
             builder.append(" DROP COLUMN `$columnName`,")
         }
 
-        return builder.dropLast(1).toString().andLog()
+        return builder.dropLast(1).toString()
     }
+
+    private fun String.sqlNullable(): String = "Nullable($this)"
 
     companion object {
         const val DATETIME_WITH_PRECISION = "DateTime64(3)"
-        const val DECIMAL_WITH_PRECISION_AND_SCALE = "Decimal(38, 9)"
+        const val DECIMAL_WITH_PRECISION_AND_SCALE = "DECIMAL128(9)"
     }
 }
-
-fun String.sqlNullable(): String = "Nullable($this)"
 
 fun AirbyteType.toDialectType(enableJson: Boolean): String =
     when (this) {
