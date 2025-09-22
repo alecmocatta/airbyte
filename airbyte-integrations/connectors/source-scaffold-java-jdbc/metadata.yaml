@@ -16,7 +16,7 @@ data:
   dockerRepository: airbyte/source-scaffold-java-jdbc
   githubIssueLabel: source-scaffold-java-jdbc
   icon: scaffold-java-jdbc.svg
-  license: ELv2
+  license: MIT
   name: Scaffold Java Jdbc
   releaseDate: TODO
   supportLevel: community
