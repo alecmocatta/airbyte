@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-google-directory
   githubIssueLabel: source-google-directory
   icon: googledirectory.svg
-  license: ELv2
+  license: MIT
   name: Google Directory
   remoteRegistries:
     pypi:
