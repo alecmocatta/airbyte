@@ -19,7 +19,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/bigcommerce
   githubIssueLabel: source-bigcommerce
   icon: bigcommerce.svg
-  license: ELv2
+  license: MIT
   name: Bigcommerce
   releaseDate: 2021-08-19
   releaseStage: alpha
