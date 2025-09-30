@@ -14,7 +14,7 @@ data:
   dockerRepository: airbyte/source-wikipedia-pageviews
   githubIssueLabel: source-wikipedia-pageviews
   icon: wikipedia-pageviews.svg
-  license: ELv2
+  license: MIT
   name: Wikipedia Pageviews
   releaseDate: 2022-10-31
   remoteRegistries:
