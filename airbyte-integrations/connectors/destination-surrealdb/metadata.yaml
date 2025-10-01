@@ -11,7 +11,7 @@ data:
   dockerRepository: airbyte/destination-surrealdb
   githubIssueLabel: destination-surrealdb
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: SurrealDB
   registryOverrides:
     cloud:
