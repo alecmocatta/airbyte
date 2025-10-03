@@ -22,7 +22,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/pipedrive
   githubIssueLabel: source-pipedrive
   icon: pipedrive.svg
-  license: ELv2
+  license: MIT
   name: Pipedrive
   releases:
     breakingChanges:
