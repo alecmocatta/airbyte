@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-mailersend
   githubIssueLabel: source-mailersend
   icon: mailersend.svg
-  license: ELv2
+  license: MIT
   name: MailerSend
   remoteRegistries:
     pypi:
