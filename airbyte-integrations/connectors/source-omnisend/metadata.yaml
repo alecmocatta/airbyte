@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-omnisend
   githubIssueLabel: source-omnisend
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Omnisend
   releaseDate: 2025-02-06
   releaseStage: alpha
