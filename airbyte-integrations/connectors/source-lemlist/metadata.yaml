@@ -20,7 +20,7 @@ data:
   dockerRepository: airbyte/source-lemlist
   githubIssueLabel: source-lemlist
   icon: lemlist.svg
-  license: ELv2
+  license: MIT
   name: Lemlist
   releaseDate: "2021-10-14"
   releaseStage: alpha
