@@ -20,7 +20,7 @@ data:
   dockerRepository: airbyte/source-reply-io
   githubIssueLabel: source-reply-io
   icon: reply-io.svg
-  license: ELv2
+  license: MIT
   name: Reply.io
   releaseDate: 2022-10-22
   releaseStage: alpha
