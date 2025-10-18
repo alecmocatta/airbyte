@@ -10,13 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import io.airbyte.commons.json.Jsons;
-import io.airbyte.protocol.models.v0.AirbyteStream;
-import io.airbyte.protocol.models.v0.ConfiguredAirbyteCatalog;
-import io.airbyte.protocol.models.v0.ConfiguredAirbyteStream;
-import io.airbyte.protocol.models.v0.SyncMode;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.List;
+import io.airbyte.integrations.source.mssql.MssqlCdcHelper.DataToSync;
+import io.airbyte.integrations.source.mssql.MssqlCdcHelper.SnapshotIsolation;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -38,7 +33,9 @@ class MssqlCdcHelperTest {
 
     final JsonNode newCdc = Jsons.jsonNode(Map.of("replication_method",
         Jsons.jsonNode(Map.of(
-            "method", "CDC"))));
+            "method", "CDC",
+            "data_to_sync", "Existing and New",
+            "snapshot_isolation", "Snapshot"))));
     assertTrue(MssqlCdcHelper.isCdc(newCdc));
 
     // migration from legacy to new config
@@ -49,117 +46,90 @@ class MssqlCdcHelperTest {
 
     final JsonNode mixCdc = Jsons.jsonNode(Map.of(
         "replication", Jsons.jsonNode(Map.of(
-            "replication_type", "Standard")),
+            "replication_type", "Standard",
+            "data_to_sync", "Existing and New",
+            "snapshot_isolation", "Snapshot")),
         "replication_method", Jsons.jsonNode(Map.of(
-            "method", "CDC"))));
+            "method", "CDC",
+            "data_to_sync", "Existing and New",
+            "snapshot_isolation", "Snapshot"))));
     assertTrue(MssqlCdcHelper.isCdc(mixCdc));
   }
 
   @Test
-  public void testGetTableIncludeListSingleTable() {
-    final ConfiguredAirbyteCatalog catalog = new ConfiguredAirbyteCatalog()
-        .withStreams(Collections.singletonList(
-            new ConfiguredAirbyteStream()
-                .withSyncMode(SyncMode.INCREMENTAL)
-                .withStream(new AirbyteStream()
-                    .withNamespace("dbo")
-                    .withName("users"))));
+  public void testGetSnapshotIsolation() {
+    // legacy replication method config before version 0.4.0
+    assertEquals(SnapshotIsolation.SNAPSHOT, MssqlCdcHelper.getSnapshotIsolationConfig(LEGACY_CDC_CONFIG));
 
-    final String result = MssqlCdcHelper.getTableIncludeList(catalog);
-    // Pattern.quote escapes the period in "dbo.users" to "\Qdbo.users\E"
-    assertEquals("\\Qdbo.users\\E", result);
+    // new replication method config since version 0.4.0
+    final JsonNode newCdcNonSnapshot = Jsons.jsonNode(Map.of("replication",
+        Jsons.jsonNode(Map.of(
+            "replication_type", "CDC",
+            "data_to_sync", "Existing and New",
+            "snapshot_isolation", "Read Committed"))));
+    assertEquals(SnapshotIsolation.READ_COMMITTED, MssqlCdcHelper.getSnapshotIsolationConfig(newCdcNonSnapshot));
+
+    final JsonNode newCdcSnapshot = Jsons.jsonNode(Map.of("replication",
+        Jsons.jsonNode(Map.of(
+            "replication_type", "CDC",
+            "data_to_sync", "Existing and New",
+            "snapshot_isolation", "Snapshot"))));
+    assertEquals(SnapshotIsolation.SNAPSHOT, MssqlCdcHelper.getSnapshotIsolationConfig(newCdcSnapshot));
+
+    // migration from legacy to new config
+    final JsonNode mixCdcNonSnapshot = Jsons.jsonNode(Map.of(
+        "replication_method", "Standard",
+        "replication", Jsons.jsonNode(Map.of(
+            "replication_type", "CDC",
+            "data_to_sync", "Existing and New",
+            "snapshot_isolation", "Read Committed"))));
+    assertEquals(SnapshotIsolation.READ_COMMITTED, MssqlCdcHelper.getSnapshotIsolationConfig(mixCdcNonSnapshot));
+
+    final JsonNode mixCdcSnapshot = Jsons.jsonNode(Map.of(
+        "replication_method", "Standard",
+        "replication", Jsons.jsonNode(Map.of(
+            "replication_type", "CDC",
+            "data_to_sync", "Existing and New",
+            "snapshot_isolation", "Snapshot"))));
+    assertEquals(SnapshotIsolation.SNAPSHOT, MssqlCdcHelper.getSnapshotIsolationConfig(mixCdcSnapshot));
   }
 
   @Test
-  public void testGetTableIncludeListMultipleTables() {
-    final List<ConfiguredAirbyteStream> streams = Arrays.asList(
-        new ConfiguredAirbyteStream()
-            .withSyncMode(SyncMode.INCREMENTAL)
-            .withStream(new AirbyteStream()
-                .withNamespace("dbo")
-                .withName("users")),
-        new ConfiguredAirbyteStream()
-            .withSyncMode(SyncMode.INCREMENTAL)
-            .withStream(new AirbyteStream()
-                .withNamespace("dbo")
-                .withName("orders")),
-        new ConfiguredAirbyteStream()
-            .withSyncMode(SyncMode.INCREMENTAL)
-            .withStream(new AirbyteStream()
-                .withNamespace("sales")
-                .withName("products")));
+  public void testGetDataToSyncConfig() {
+    // legacy replication method config before version 0.4.0
+    assertEquals(DataToSync.EXISTING_AND_NEW, MssqlCdcHelper.getDataToSyncConfig(LEGACY_CDC_CONFIG));
 
-    final ConfiguredAirbyteCatalog catalog = new ConfiguredAirbyteCatalog().withStreams(streams);
-    final String result = MssqlCdcHelper.getTableIncludeList(catalog);
+    // new replication method config since version 0.4.0
+    final JsonNode newCdcExistingAndNew = Jsons.jsonNode(Map.of("replication",
+        Jsons.jsonNode(Map.of(
+            "replication_type", "CDC",
+            "data_to_sync", "Existing and New",
+            "snapshot_isolation", "Read Committed"))));
+    assertEquals(DataToSync.EXISTING_AND_NEW, MssqlCdcHelper.getDataToSyncConfig(newCdcExistingAndNew));
 
-    // Should generate a comma-separated list of escaped table identifiers
-    assertEquals("\\Qdbo.users\\E,\\Qdbo.orders\\E,\\Qsales.products\\E", result);
-  }
+    final JsonNode newCdcNewOnly = Jsons.jsonNode(Map.of("replication",
+        Jsons.jsonNode(Map.of(
+            "replication_type", "CDC",
+            "data_to_sync", "New Changes Only",
+            "snapshot_isolation", "Snapshot"))));
+    assertEquals(DataToSync.NEW_CHANGES_ONLY, MssqlCdcHelper.getDataToSyncConfig(newCdcNewOnly));
 
-  @Test
-  public void testGetTableIncludeListFiltersNonIncrementalStreams() {
-    final List<ConfiguredAirbyteStream> streams = Arrays.asList(
-        new ConfiguredAirbyteStream()
-            .withSyncMode(SyncMode.INCREMENTAL)
-            .withStream(new AirbyteStream()
-                .withNamespace("dbo")
-                .withName("users")),
-        new ConfiguredAirbyteStream()
-            .withSyncMode(SyncMode.FULL_REFRESH)
-            .withStream(new AirbyteStream()
-                .withNamespace("dbo")
-                .withName("logs")));
+    final JsonNode mixCdcExistingAndNew = Jsons.jsonNode(Map.of(
+        "replication_method", "Standard",
+        "replication", Jsons.jsonNode(Map.of(
+            "replication_type", "CDC",
+            "data_to_sync", "Existing and New",
+            "snapshot_isolation", "Read Committed"))));
+    assertEquals(DataToSync.EXISTING_AND_NEW, MssqlCdcHelper.getDataToSyncConfig(mixCdcExistingAndNew));
 
-    final ConfiguredAirbyteCatalog catalog = new ConfiguredAirbyteCatalog().withStreams(streams);
-    final String result = MssqlCdcHelper.getTableIncludeList(catalog);
-
-    // Should only include INCREMENTAL streams
-    assertEquals("\\Qdbo.users\\E", result);
-  }
-
-  @Test
-  public void testGetTableIncludeListWithSpecialCharactersInTableName() {
-    final ConfiguredAirbyteCatalog catalog = new ConfiguredAirbyteCatalog()
-        .withStreams(Collections.singletonList(
-            new ConfiguredAirbyteStream()
-                .withSyncMode(SyncMode.INCREMENTAL)
-                .withStream(new AirbyteStream()
-                    .withNamespace("dbo")
-                    .withName("table$with_special-chars"))));
-
-    final String result = MssqlCdcHelper.getTableIncludeList(catalog);
-    // Pattern.quote should escape special characters
-    assertEquals("\\Qdbo.table$with_special-chars\\E", result);
-  }
-
-  @Test
-  public void testGetTableIncludeListWithCommaInTableName() {
-    final List<ConfiguredAirbyteStream> streams = Arrays.asList(
-        new ConfiguredAirbyteStream()
-            .withSyncMode(SyncMode.INCREMENTAL)
-            .withStream(new AirbyteStream()
-                .withNamespace("dbo")
-                .withName("table,with,commas")),
-        new ConfiguredAirbyteStream()
-            .withSyncMode(SyncMode.INCREMENTAL)
-            .withStream(new AirbyteStream()
-                .withNamespace("dbo")
-                .withName("normal_table")));
-
-    final ConfiguredAirbyteCatalog catalog = new ConfiguredAirbyteCatalog().withStreams(streams);
-    final String result = MssqlCdcHelper.getTableIncludeList(catalog);
-
-    // Commas in table names should be escaped with backslash
-    assertEquals("\\Qdbo.table\\,with\\,commas\\E,\\Qdbo.normal_table\\E", result);
-  }
-
-  @Test
-  public void testGetTableIncludeListEmptyCatalog() {
-    final ConfiguredAirbyteCatalog catalog = new ConfiguredAirbyteCatalog()
-        .withStreams(Collections.emptyList());
-
-    final String result = MssqlCdcHelper.getTableIncludeList(catalog);
-    assertEquals("", result);
+    final JsonNode mixCdcNewOnly = Jsons.jsonNode(Map.of(
+        "replication_method", "Standard",
+        "replication",
+        Jsons.jsonNode(Map.of(
+            "replication_type", "CDC",
+            "data_to_sync", "New Changes Only",
+            "snapshot_isolation", "Snapshot"))));
+    assertEquals(DataToSync.NEW_CHANGES_ONLY, MssqlCdcHelper.getDataToSyncConfig(mixCdcNewOnly));
   }
 
 }
