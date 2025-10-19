@@ -20,7 +20,7 @@ data:
   dockerRepository: airbyte/source-akeneo
   githubIssueLabel: source-akeneo
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Akeneo
   releaseDate: 2024-10-28
   releaseStage: alpha

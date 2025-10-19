@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-gnews
   githubIssueLabel: source-gnews
   icon: gnews.svg
-  license: ELv2
+  license: MIT
   name: GNews
   remoteRegistries:
     pypi:

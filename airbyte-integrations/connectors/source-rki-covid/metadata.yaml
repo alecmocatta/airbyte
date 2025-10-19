@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-rki-covid
   githubIssueLabel: source-rki-covid
   icon: rki.svg
-  license: ELv2
+  license: MIT
   name: RKI Covid
   remoteRegistries:
     pypi:
