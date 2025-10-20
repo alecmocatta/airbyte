@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-cassandra
   githubIssueLabel: destination-cassandra
   icon: cassandra.svg
-  license: ELv2
+  license: MIT
   name: Cassandra
   registryOverrides:
     cloud:
