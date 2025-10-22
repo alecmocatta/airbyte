@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-weatherstack
   githubIssueLabel: source-weatherstack
   icon: weatherstack.svg
-  license: ELv2
+  license: MIT
   name: Weatherstack
   remoteRegistries:
     pypi:
