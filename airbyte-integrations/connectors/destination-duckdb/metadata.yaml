@@ -8,7 +8,7 @@ data:
   dockerRepository: airbyte/destination-duckdb
   githubIssueLabel: destination-duckdb
   icon: duckdb.svg
-  license: ELv2
+  license: MIT
   name: DuckDB
   registryOverrides:
     cloud:

@@ -19,7 +19,7 @@ data:
   dockerRepository: airbyte/destination-astra
   githubIssueLabel: destination-astra
   icon: astra.svg
-  license: ELv2
+  license: MIT
   name: Astra DB
   releaseDate: 2024-01-10
   releaseStage: alpha
