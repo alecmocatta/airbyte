@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-box
   githubIssueLabel: source-box
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Box
   releaseDate: 2024-10-24
   releaseStage: alpha
