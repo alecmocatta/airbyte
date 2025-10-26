@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-configcat
   githubIssueLabel: source-configcat
   icon: configcat.svg
-  license: ELv2
+  license: MIT
   name: ConfigCat
   remoteRegistries:
     pypi:

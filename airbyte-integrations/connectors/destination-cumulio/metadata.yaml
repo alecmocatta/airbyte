@@ -6,7 +6,7 @@ data:
   githubIssueLabel: destination-cumulio
   connectorSubtype: api
   icon: cumulio.svg
-  license: ELv2
+  license: MIT
   name: Cumul.io
   registryOverrides:
     cloud:
