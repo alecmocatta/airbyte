@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-ashby
   githubIssueLabel: source-ashby
   icon: ashby.svg
-  license: ELv2
+  license: MIT
   name: Ashby
   remoteRegistries:
     pypi:

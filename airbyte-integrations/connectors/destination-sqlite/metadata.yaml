@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-sqlite
   githubIssueLabel: destination-sqlite
   icon: sqlite.svg
-  license: ELv2
+  license: MIT
   name: Local SQLite
   registryOverrides:
     cloud:

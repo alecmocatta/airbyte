@@ -13,7 +13,7 @@ data:
   dockerRepository: airbyte/destination-kvdb
   githubIssueLabel: destination-kvdb
   icon: kvdb.svg
-  license: ELv2
+  license: MIT
   name: KVdb
   releaseDate: 2023-07-15
   releaseStage: alpha

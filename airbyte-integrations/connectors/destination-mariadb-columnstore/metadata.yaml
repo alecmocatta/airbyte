@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-mariadb-columnstore
   githubIssueLabel: destination-mariadb-columnstore
   icon: mariadb.svg
-  license: ELv2
+  license: MIT
   name: MariaDB ColumnStore
   registryOverrides:
     cloud:

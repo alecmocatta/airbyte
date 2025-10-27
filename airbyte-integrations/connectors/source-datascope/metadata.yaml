@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-datascope
   githubIssueLabel: source-datascope
   icon: datascope.svg
-  license: ELv2
+  license: MIT
   name: Datascope
   remoteRegistries:
     pypi:

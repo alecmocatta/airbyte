@@ -10,7 +10,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/couchbase
   githubIssueLabel: source-couchbase
   icon: couchbase.svg
-  license: ELv2
+  license: MIT
   name: Couchbase
   remoteRegistries:
     pypi:
