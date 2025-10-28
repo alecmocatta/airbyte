@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-intruder
   githubIssueLabel: source-intruder
   icon: intruder.svg
-  license: ELv2
+  license: MIT
   name: Intruder
   remoteRegistries:
     pypi:
