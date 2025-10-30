@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-google-workspace-admin-reports
   githubIssueLabel: source-google-workspace-admin-reports
   icon: googleworkpace.svg
-  license: ELv2
+  license: MIT
   name: Google Workspace Admin Reports
   remoteRegistries:
     pypi:

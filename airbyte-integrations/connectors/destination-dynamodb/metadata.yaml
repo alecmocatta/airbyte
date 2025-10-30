@@ -8,7 +8,7 @@ data:
   dockerRepository: airbyte/destination-dynamodb
   githubIssueLabel: destination-dynamodb
   icon: dynamodb.svg
-  license: ELv2
+  license: MIT
   name: DynamoDB
   registryOverrides:
     cloud:

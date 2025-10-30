@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-tvmaze-schedule
   githubIssueLabel: source-tvmaze-schedule
   icon: tvmazeschedule.svg
-  license: ELv2
+  license: MIT
   name: TVMaze Schedule
   remoteRegistries:
     pypi:

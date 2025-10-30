@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-dremio
   githubIssueLabel: source-dremio
   icon: dremio.svg
-  license: ELv2
+  license: MIT
   name: Dremio
   remoteRegistries:
     pypi:
