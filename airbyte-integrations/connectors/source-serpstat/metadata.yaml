@@ -23,7 +23,7 @@ data:
   dockerRepository: airbyte/source-serpstat
   githubIssueLabel: source-serpstat
   icon: serpstat.svg
-  license: ELv2
+  license: MIT
   name: Serpstat
   releaseDate: 2023-08-21
   releaseStage: alpha

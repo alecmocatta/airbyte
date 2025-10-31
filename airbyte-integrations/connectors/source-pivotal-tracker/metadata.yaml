@@ -23,7 +23,7 @@ data:
   dockerRepository: airbyte/source-pivotal-tracker
   githubIssueLabel: source-pivotal-tracker
   icon: pivotal-tracker.svg
-  license: ELv2
+  license: MIT
   name: Pivotal Tracker
   releaseDate: 2022-04-04
   releaseStage: alpha

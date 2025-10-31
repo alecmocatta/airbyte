@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-whisky-hunter
   githubIssueLabel: source-whisky-hunter
   icon: whiskyhunter.svg
-  license: ELv2
+  license: MIT
   name: Whisky Hunter
   remoteRegistries:
     pypi:
