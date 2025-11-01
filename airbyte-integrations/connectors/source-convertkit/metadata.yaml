@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-convertkit
   githubIssueLabel: source-convertkit
   icon: convertkit.svg
-  license: ELv2
+  license: MIT
   name: ConvertKit
   remoteRegistries:
     pypi:

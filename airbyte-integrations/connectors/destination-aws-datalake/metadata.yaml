@@ -8,7 +8,7 @@ data:
   dockerRepository: airbyte/destination-aws-datalake
   githubIssueLabel: destination-aws-datalake
   icon: awsdatalake.svg
-  license: ELv2
+  license: MIT
   name: AWS Datalake
   registryOverrides:
     cloud:
