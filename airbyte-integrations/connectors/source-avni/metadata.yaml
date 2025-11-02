@@ -20,7 +20,7 @@ data:
   dockerRepository: airbyte/source-avni
   githubIssueLabel: source-avni
   icon: avni.svg
-  license: ELv2
+  license: MIT
   name: Avni
   releaseDate: "2024-03-21"
   releaseStage: alpha

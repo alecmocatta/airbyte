@@ -10,7 +10,7 @@ data:
   dockerRepository: airbyte/source-senseforce
   githubIssueLabel: source-senseforce
   icon: senseforce.svg
-  license: ELv2
+  license: MIT
   name: Senseforce
   remoteRegistries:
     pypi:

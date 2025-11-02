@@ -18,7 +18,7 @@ data:
   dockerRepository: airbyte/source-hubplanner
   githubIssueLabel: source-hubplanner
   icon: hubplanner.svg
-  license: ELv2
+  license: MIT
   name: Hubplanner
   releaseDate: "2021-08-10"
   releaseStage: alpha

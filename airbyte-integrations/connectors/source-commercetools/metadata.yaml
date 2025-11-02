@@ -19,7 +19,7 @@ data:
   dockerRepository: airbyte/source-commercetools
   githubIssueLabel: source-commercetools
   icon: commercetools.svg
-  license: ELv2
+  license: MIT
   name: Commercetools
   releaseStage: alpha
   documentationUrl: https://docs.airbyte.com/integrations/sources/commercetools

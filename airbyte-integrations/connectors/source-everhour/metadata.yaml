@@ -26,7 +26,7 @@ data:
   dockerRepository: airbyte/source-everhour
   githubIssueLabel: source-everhour
   icon: everhour.svg
-  license: ELv2
+  license: MIT
   name: Everhour
   releaseStage: alpha
   documentationUrl: https://docs.airbyte.com/integrations/sources/everhour
