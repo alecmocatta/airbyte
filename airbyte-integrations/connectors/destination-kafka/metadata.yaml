@@ -8,7 +8,7 @@ data:
   dockerRepository: airbyte/destination-kafka
   githubIssueLabel: destination-kafka
   icon: kafka.svg
-  license: ELv2
+  license: MIT
   name: Kafka
   registryOverrides:
     cloud:

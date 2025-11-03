@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-looker
   githubIssueLabel: source-looker
   icon: looker.svg
-  license: ELv2
+  license: MIT
   name: Looker
   remoteRegistries:
     pypi:
