@@ -8,7 +8,7 @@ data:
   dockerRepository: airbyte/destination-starburst-galaxy
   githubIssueLabel: destination-starburst-galaxy
   icon: starburst-galaxy.svg
-  license: ELv2
+  license: MIT
   name: Starburst Galaxy
   registryOverrides:
     cloud:

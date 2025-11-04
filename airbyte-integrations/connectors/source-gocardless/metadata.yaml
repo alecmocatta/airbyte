@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-gocardless
   githubIssueLabel: source-gocardless
   icon: gocardless.svg
-  license: ELv2
+  license: MIT
   name: GoCardless
   remoteRegistries:
     pypi:
