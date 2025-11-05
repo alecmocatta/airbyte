@@ -23,7 +23,7 @@ data:
   dockerRepository: airbyte/source-goldcast
   githubIssueLabel: source-goldcast
   icon: goldcast.svg
-  license: ELv2
+  license: MIT
   name: Goldcast
   releaseDate: 2024-07-04
   releaseStage: alpha

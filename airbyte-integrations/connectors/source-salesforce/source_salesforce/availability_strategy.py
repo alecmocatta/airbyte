@@ -6,11 +6,9 @@ import logging
 import typing
 from typing import Optional, Tuple
 
-from requests import HTTPError, JSONDecodeError, codes
-
 from airbyte_cdk.sources.streams import Stream
 from airbyte_cdk.sources.streams.http.availability_strategy import HttpAvailabilityStrategy
-
+from requests import HTTPError, codes
 
 if typing.TYPE_CHECKING:
     from airbyte_cdk.sources import Source
@@ -29,12 +27,9 @@ class SalesforceAvailabilityStrategy(HttpAvailabilityStrategy):
              we cannot filter out these streams, so we check for them before reading from the streams.
         """
         if error.response.status_code in [codes.FORBIDDEN, codes.BAD_REQUEST]:
-            try:
-                error_data = error.response.json()[0]
-            except JSONDecodeError as json_error:
-                raise error from json_error
+            error_data = error.response.json()[0]
             error_code = error_data.get("errorCode", "")
-            if error_code != "REQUEST_LIMIT_EXCEEDED":
+            if error_code != "REQUEST_LIMIT_EXCEEDED" or error_code == "INVALID_TYPE_FOR_OPERATION":
                 return False, f"Cannot receive data for stream '{stream.name}', error message: '{error_data.get('message')}'"
             return True, None
         raise error
