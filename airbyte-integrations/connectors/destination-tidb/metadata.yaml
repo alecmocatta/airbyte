@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-tidb
   githubIssueLabel: destination-tidb
   icon: tidb.svg
-  license: ELv2
+  license: MIT
   name: TiDB
   normalizationConfig:
     normalizationIntegrationType: tidb
