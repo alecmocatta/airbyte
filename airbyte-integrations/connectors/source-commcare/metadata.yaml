@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-commcare
   githubIssueLabel: source-commcare
   icon: commcare.svg
-  license: ELv2
+  license: MIT
   name: Commcare
   remoteRegistries:
     pypi:
