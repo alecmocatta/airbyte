@@ -8,7 +8,7 @@ data:
   dockerRepository: airbyte/source-e2e-test
   githubIssueLabel: source-e2e-test
   icon: airbyte.svg
-  license: ELv2
+  license: MIT
   name: E2E Testing
   registryOverrides:
     cloud:

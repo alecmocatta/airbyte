@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-kinesis
   githubIssueLabel: destination-kinesis
   icon: kinesis.svg
-  license: ELv2
+  license: MIT
   name: Kinesis
   registryOverrides:
     cloud:
