@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-instatus
   githubIssueLabel: source-instatus
   icon: instatus.svg
-  license: ELv2
+  license: MIT
   name: Instatus
   remoteRegistries:
     pypi:
