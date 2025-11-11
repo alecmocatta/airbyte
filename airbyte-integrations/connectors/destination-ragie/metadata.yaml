@@ -16,7 +16,7 @@ data:
   dockerRepository: airbyte/destination-ragie
   githubIssueLabel: destination-ragie
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Ragie
   releaseDate: 2024-04-01
   releaseStage: alpha

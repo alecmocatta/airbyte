@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-trustpilot
   githubIssueLabel: source-trustpilot
   icon: trustpilot.svg
-  license: ELv2
+  license: MIT
   name: TrustPilot
   remoteRegistries:
     pypi:

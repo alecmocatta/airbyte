@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-fullstory
   githubIssueLabel: source-fullstory
   icon: fullstory.svg
-  license: ELv2
+  license: MIT
   name: Fullstory
   remoteRegistries:
     pypi:
