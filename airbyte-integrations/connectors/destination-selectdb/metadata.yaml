@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-selectdb
   githubIssueLabel: destination-selectdb
   icon: selectdb.svg
-  license: ELv2
+  license: MIT
   name: SelectDB
   registryOverrides:
     cloud:
