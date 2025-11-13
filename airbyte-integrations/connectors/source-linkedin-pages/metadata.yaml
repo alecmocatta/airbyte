@@ -25,7 +25,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/linkedin-pages
   githubIssueLabel: source-linkedin-pages
   icon: linkedin.svg
-  license: ELv2
+  license: MIT
   name: Linkedin Pages
   releaseDate: 2022-08-11
   releaseStage: alpha

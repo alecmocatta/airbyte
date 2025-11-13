@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-yugabytedb
   githubIssueLabel: destination-yugabytedb
   icon: yugabytedb.svg
-  license: ELv2
+  license: MIT
   name: YugabyteDB
   registryOverrides:
     cloud:
