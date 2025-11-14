@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-firestore
   githubIssueLabel: destination-firestore
   icon: firestore.svg
-  license: ELv2
+  license: MIT
   name: Google Firestore
   registryOverrides:
     cloud:

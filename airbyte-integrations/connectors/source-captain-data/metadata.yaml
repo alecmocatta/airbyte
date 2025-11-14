@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-captain-data
   githubIssueLabel: source-captain-data
   icon: captain-data.svg
-  license: ELv2
+  license: MIT
   name: Captain Data
   remoteRegistries:
     pypi:
