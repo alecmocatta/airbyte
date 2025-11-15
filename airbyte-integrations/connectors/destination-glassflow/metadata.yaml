@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/destination-glassflow
   githubIssueLabel: destination-glassflow
   icon: glassflow.svg
-  license: ELv2
+  license: MIT
   name: GlassFlow
   tags:
     - language:python
