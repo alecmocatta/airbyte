@@ -28,7 +28,7 @@ data:
   dockerRepository: airbyte/source-rss
   githubIssueLabel: source-rss
   icon: rss.svg
-  license: ELv2
+  license: MIT
   name: Rss
   releaseDate: 2022-10-12
   releaseStage: alpha
