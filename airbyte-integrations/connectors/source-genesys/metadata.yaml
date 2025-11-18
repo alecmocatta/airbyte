@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-genesys
   githubIssueLabel: source-genesys
   icon: genesys.svg
-  license: ELv2
+  license: MIT
   name: Genesys
   remoteRegistries:
     pypi:
