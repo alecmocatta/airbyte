@@ -13,15 +13,15 @@ data:
       enabled: false
       packageName: airbyte-source-mixmax
   connectorBuildOptions:
-    baseImage: docker.io/airbyte/source-declarative-manifest:7.5.0@sha256:92e539d5003b33c3624eae7715aee6e39b7b2f1f0eeb6003d37e649a06847ae8
+    baseImage: docker.io/airbyte/source-declarative-manifest:6.59.2@sha256:89dcb86ee03b8d951b8a2a80a64d2c84a369dacef29346ec6a5f64c9fb7132f8
   connectorSubtype: api
   connectorType: source
   definitionId: 63df2e59-d086-4980-af83-01948325eacd
-  dockerImageTag: 0.1.19
+  dockerImageTag: 0.1.8
   dockerRepository: airbyte/source-mixmax
   githubIssueLabel: source-mixmax
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: MixMax
   releaseDate: 2024-09-26
   releaseStage: alpha

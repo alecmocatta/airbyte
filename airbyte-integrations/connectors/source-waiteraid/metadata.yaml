@@ -6,7 +6,7 @@ data:
   dockerRepository: airbyte/source-waiteraid
   githubIssueLabel: source-waiteraid
   icon: waiteraid.svg
-  license: ELv2
+  license: MIT
   name: Waiteraid
   remoteRegistries:
     pypi:

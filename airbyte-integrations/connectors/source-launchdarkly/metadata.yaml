@@ -6,15 +6,15 @@ data:
     # Please update to the latest version of the connector base image.
     # https://hub.docker.com/r/airbyte/python-connector-base
     # Please use the full address with sha256 hash to guarantee build reproducibility.
-    baseImage: docker.io/airbyte/source-declarative-manifest:7.5.0@sha256:92e539d5003b33c3624eae7715aee6e39b7b2f1f0eeb6003d37e649a06847ae8
+    baseImage: docker.io/airbyte/source-declarative-manifest:6.59.2@sha256:89dcb86ee03b8d951b8a2a80a64d2c84a369dacef29346ec6a5f64c9fb7132f8
   connectorSubtype: api
   connectorType: source
   definitionId: f96bb511-5e3c-48fc-b408-547953cd81a4
-  dockerImageTag: 0.2.42
+  dockerImageTag: 0.2.30
   dockerRepository: airbyte/source-launchdarkly
   githubIssueLabel: source-launchdarkly
   icon: launchdarkly.svg
-  license: ELv2
+  license: MIT
   name: LaunchDarkly
   remoteRegistries:
     pypi:

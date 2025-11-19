@@ -3,15 +3,15 @@ data:
     hosts:
       - graph.facebook.com
   connectorBuildOptions:
-    baseImage: docker.io/airbyte/source-declarative-manifest:7.5.0@sha256:92e539d5003b33c3624eae7715aee6e39b7b2f1f0eeb6003d37e649a06847ae8
+    baseImage: docker.io/airbyte/source-declarative-manifest:6.59.2@sha256:89dcb86ee03b8d951b8a2a80a64d2c84a369dacef29346ec6a5f64c9fb7132f8
   connectorSubtype: api
   connectorType: source
   definitionId: 6acf6b55-4f1e-4fca-944e-1a3caef8aba8
-  dockerImageTag: 4.2.12
+  dockerImageTag: 4.2.1
   dockerRepository: airbyte/source-instagram
   githubIssueLabel: source-instagram
   icon: instagram.svg
-  license: ELv2
+  license: MIT
   maxSecondsBetweenMessages: 86400
   name: Instagram
   remoteRegistries:
@@ -55,10 +55,6 @@ data:
       - users
       - user_lifetime_insights
   documentationUrl: https://docs.airbyte.com/integrations/sources/instagram
-  externalDocumentationUrls:
-    - title: Release notes
-      url: https://developers.facebook.com/docs/instagram-api/changelog
-      type: api_release_history
   erdUrl: https://dbdocs.io/airbyteio/source-instagram?view=relationships
   tags:
     - language:manifest-only
