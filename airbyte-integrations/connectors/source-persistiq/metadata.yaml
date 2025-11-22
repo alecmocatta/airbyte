@@ -20,7 +20,7 @@ data:
   dockerRepository: airbyte/source-persistiq
   githubIssueLabel: source-persistiq
   icon: persistiq.svg
-  license: ELv2
+  license: MIT
   name: PersistIq
   releaseDate: 2023-10-04
   releaseStage: alpha
@@ -41,8 +41,4 @@ data:
           secretStore:
             type: GSM
             alias: airbyte-connector-testing-secret-store
-  externalDocumentationUrls:
-    - title: PersistIQ API documentation
-      url: https://apidocs.persistiq.com/
-      type: api_reference
 metadataSpecVersion: "1.0"
