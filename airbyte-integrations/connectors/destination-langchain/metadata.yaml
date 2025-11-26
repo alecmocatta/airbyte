@@ -11,7 +11,7 @@ data:
   dockerRepository: airbyte/destination-langchain
   githubIssueLabel: destination-langchain
   icon: langchain.svg
-  license: ELv2
+  license: MIT
   name: Vector Database (powered by LangChain)
   releaseDate: 2023-07-15
   releaseStage: alpha
@@ -38,8 +38,4 @@ data:
           secretStore:
             type: GSM
             alias: airbyte-connector-testing-secret-store
-  externalDocumentationUrls:
-    - title: LangChain documentation
-      url: https://python.langchain.com/docs/get_started/introduction
-      type: api_reference
 metadataSpecVersion: "1.0"
