@@ -8,6 +8,7 @@ plugins {
 airbyteBulkConnector {
     core = 'load'
     toolkits = ['load-db']
+    cdk = 'local'
 }
 
 java {
@@ -32,7 +33,7 @@ application {
 }
 
 dependencies {
-    implementation 'com.clickhouse:client-v2:0.9.4'
+    implementation 'com.clickhouse:client-v2:0.9.0'
 
     testImplementation("io.mockk:mockk:1.14.2")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.10.2")
@@ -41,5 +42,9 @@ dependencies {
 
     // https://mvnrepository.com/artifact/org.testcontainers/clickhouse
     integrationTestImplementation 'org.testcontainers:clickhouse:1.21.1'
-    integrationTestImplementation 'com.clickhouse:client-v2:0.9.4'
+    integrationTestImplementation 'com.clickhouse:client-v2:0.9.0'
+}
+
+test {
+    systemProperties(["mockk.junit.extension.requireParallelTesting":"true"])
 }
