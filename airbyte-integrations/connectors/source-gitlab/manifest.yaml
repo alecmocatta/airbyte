@@ -903,7 +903,7 @@ streams:
 check:
   type: CheckStream
   stream_names:
-    - groups
+    - projects
 
 schemas:
   branches:
