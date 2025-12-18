@@ -3,14 +3,14 @@
 #
 
 
-import logging
+from airbyte_cdk.logger import AirbyteLogger
 
 
 class Error(Exception):
     """Base Error class for other exceptions"""
 
     # Define the instance of the Native Airbyte Logger
-    logger = logging.getLogger("airbyte")
+    logger = AirbyteLogger()
 
 
 class SalesforceException(Exception):
