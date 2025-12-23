@@ -19,7 +19,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/tidb
   githubIssueLabel: source-tidb
   icon: tidb.svg
-  license: ELv2
+  license: MIT
   name: TiDB
   registryOverrides:
     cloud:
@@ -30,8 +30,4 @@ data:
   supportLevel: community
   tags:
     - language:java
-  externalDocumentationUrls:
-    - title: TiDB documentation
-      url: https://docs.pingcap.com/tidb/stable
-      type: api_reference
 metadataSpecVersion: "1.0"
