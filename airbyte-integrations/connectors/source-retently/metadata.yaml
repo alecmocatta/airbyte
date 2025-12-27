@@ -6,16 +6,16 @@ data:
     hosts:
       - "*"
   connectorBuildOptions:
-    baseImage: docker.io/airbyte/source-declarative-manifest:7.6.1@sha256:b433ec72f88e69bd836f3c7c815c21bfeeeb32501aeabf586bc421875289e5e2
+    baseImage: docker.io/airbyte/source-declarative-manifest:6.58.1@sha256:165974dd98ea8d1278bfd77afff4465b8a41caf9138e3b7e1f33c77ee71e6f72
   connectorSubtype: api
   connectorType: source
   definitionId: db04ecd1-42e7-4115-9cec-95812905c626
-  dockerImageTag: 0.3.38
+  dockerImageTag: 0.3.26
   dockerRepository: airbyte/source-retently
   documentationUrl: https://docs.airbyte.com/integrations/sources/retently
   githubIssueLabel: source-retently
   icon: retently.svg
-  license: ELv2
+  license: MIT
   name: Retently
   registryOverrides:
     cloud:
@@ -43,8 +43,4 @@ data:
           secretStore:
             type: GSM
             alias: airbyte-connector-testing-secret-store
-  externalDocumentationUrls:
-    - title: Retently API documentation
-      url: https://www.retently.com/api/
-      type: api_reference
 metadataSpecVersion: "1.0"

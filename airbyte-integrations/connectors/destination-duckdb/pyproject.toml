@@ -3,7 +3,7 @@ name = "destination-duckdb"
 version = "0.5.1"
 description = "Destination implementation for Duckdb."
 authors = ["Simon Späti, Airbyte"]
-license = "ELv2"
+license = "MIT"
 readme = "README.md"
 
 [tool.poetry.dependencies]
