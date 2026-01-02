@@ -13,15 +13,15 @@ data:
       enabled: false
       packageName: airbyte-source-buzzsprout
   connectorBuildOptions:
-    baseImage: docker.io/airbyte/source-declarative-manifest:7.6.1@sha256:b433ec72f88e69bd836f3c7c815c21bfeeeb32501aeabf586bc421875289e5e2
+    baseImage: docker.io/airbyte/source-declarative-manifest:6.58.1@sha256:165974dd98ea8d1278bfd77afff4465b8a41caf9138e3b7e1f33c77ee71e6f72
   connectorSubtype: api
   connectorType: source
   definitionId: 6ad23bfc-cb11-4faa-a243-f9ccdb0145cc
-  dockerImageTag: 0.0.39
+  dockerImageTag: 0.0.29
   dockerRepository: airbyte/source-buzzsprout
   githubIssueLabel: source-buzzsprout
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Buzzsprout
   releaseDate: 2024-09-16
   releaseStage: alpha
@@ -33,10 +33,3 @@ data:
   ab_internal:
     ql: 100
     sl: 100
-  externalDocumentationUrls:
-    - title: Buzzsprout API documentation
-      url: https://github.com/Buzzsprout/buzzsprout-api
-      type: api_reference
-    - title: Buzzsprout authentication
-      url: https://github.com/Buzzsprout/buzzsprout-api#authentication
-      type: authentication_guide

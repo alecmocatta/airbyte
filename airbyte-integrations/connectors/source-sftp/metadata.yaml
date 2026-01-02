@@ -12,7 +12,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/sftp
   githubIssueLabel: source-sftp
   icon: sftp.svg
-  license: ELv2
+  license: MIT
   name: SFTP
   registryOverrides:
     cloud:
@@ -27,8 +27,4 @@ data:
     - suite: unitTests
     - suite: integrationTests
     - suite: acceptanceTests
-  externalDocumentationUrls:
-    - title: SFTP protocol documentation
-      url: https://datatracker.ietf.org/doc/html/draft-ietf-secsh-filexfer-02
-      type: api_reference
 metadataSpecVersion: "1.0"
