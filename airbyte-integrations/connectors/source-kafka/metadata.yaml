@@ -15,7 +15,7 @@ data:
   documentationUrl: https://docs.airbyte.com/integrations/sources/kafka
   githubIssueLabel: source-kafka
   icon: kafka.svg
-  license: ELv2
+  license: MIT
   name: Kafka
   registryOverrides:
     cloud:
@@ -26,8 +26,4 @@ data:
   supportLevel: community
   tags:
     - language:java
-  externalDocumentationUrls:
-    - title: Apache Kafka documentation
-      url: https://kafka.apache.org/documentation/
-      type: api_reference
 metadataSpecVersion: "1.0"

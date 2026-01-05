@@ -5,26 +5,18 @@
 package io.airbyte.integrations.io.airbyte.integration_tests.sources;
 
 import com.google.common.collect.ImmutableMap;
-import io.airbyte.integrations.source.postgres.PostgresTestDatabase.BaseImage;
-import java.util.Map;
 
 public class CDCPostgresSourceFullCertificateSslAcceptanceTest extends AbstractCdcPostgresSourceSslAcceptanceTest {
 
   @Override
-  public Map<Object, Object> getCertificateConfiguration() {
-    final var certs = testdb.getCertificates();
+  public ImmutableMap getCertificateConfiguration() {
     return ImmutableMap.builder()
         .put("mode", "verify-ca")
-        .put("ca_certificate", certs.caCertificate())
-        .put("client_certificate", certs.clientCertificate())
-        .put("client_key", certs.clientKey())
+        .put("ca_certificate", certs.getCaCertificate())
+        .put("client_certificate", certs.getClientCertificate())
+        .put("client_key", certs.getClientKey())
         .put("client_key_password", PASSWORD)
         .build();
-  }
-
-  @Override
-  protected BaseImage getServerImage() {
-    return BaseImage.POSTGRES_16;
   }
 
 }
