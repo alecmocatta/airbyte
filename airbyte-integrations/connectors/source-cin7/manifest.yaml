@@ -821,8 +821,7 @@ definitions:
       type: DeclarativeStream
       name: product_availability
       primary_key:
-        - ID        # Product ID (required)
-        - Location  # Location name (required)
+        - ID
       retriever:
         type: SimpleRetriever
         requester:
@@ -3446,12 +3445,10 @@ schemas:
               type:
                 - string
                 - "null"
-              format: date-time
             InvoiceDueDate:
               type:
                 - string
                 - "null"
-              format: date-time
             InvoiceNumber:
               type:
                 - string
@@ -3646,7 +3643,6 @@ schemas:
         type:
           - string
           - "null"
-        format: date-time
       Location:
         type:
           - string
@@ -3705,29 +3701,7 @@ schemas:
         type:
           - string
           - "null"
-        format: date-time
       OrderNumber:
-        type:
-          - string
-          - "null"
-      Note:
-        type:
-          - string
-          - "null"
-      Contact:
-        type:
-          - string
-          - "null"
-      Phone:
-        type:
-          - string
-          - "null"
-      RequiredBy:
-        type:
-          - string
-          - "null"
-        format: date-time
-      RelatedDropShipSaleTask:
         type:
           - string
           - "null"
@@ -5330,7 +5304,9 @@ schemas:
           - number
           - "null"
       Location:
-        type: string
+        type:
+          - string
+          - "null"
       Name:
         type:
           - string
@@ -5353,7 +5329,6 @@ schemas:
           - "null"
     required:
       - ID
-      - Location  # Add this to required fields
 
 api_budget:
   type: HTTPAPIBudget
