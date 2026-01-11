@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-omnisend
   githubIssueLabel: source-omnisend
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Omnisend
   releaseDate: 2025-02-06
   releaseStage: alpha
@@ -33,10 +33,3 @@ data:
   ab_internal:
     ql: 100
     sl: 100
-  externalDocumentationUrls:
-    - title: Omnisend API documentation
-      url: https://api-docs.omnisend.com/
-      type: api_reference
-    - title: Omnisend authentication
-      url: https://api-docs.omnisend.com/reference/authentication
-      type: authentication_guide
