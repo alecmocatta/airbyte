@@ -3,7 +3,6 @@
 #
 
 import json
-import urllib
 from http import HTTPStatus
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -11,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 import responses
-from attr.validators import matches_re
+from requests import HTTPError
 from responses import matchers
 from source_github import SourceGithub, constants
 from source_github.streams import (
@@ -52,10 +51,10 @@ from source_github.streams import (
 )
 from source_github.utils import read_full_refresh
 
-from airbyte_cdk.models import FailureType, SyncMode
-from airbyte_cdk.sources.streams.http.error_handlers import ErrorResolution, ResponseAction
-from airbyte_cdk.sources.streams.http.http_client import MessageRepresentationAirbyteTracedErrors
-from airbyte_cdk.test.catalog_builder import CatalogBuilder
+from airbyte_cdk.models import ConfiguredAirbyteCatalog, SyncMode
+from airbyte_cdk.sources.streams.http.error_handlers import ErrorHandler, ErrorResolution, HttpStatusErrorHandler, ResponseAction
+from airbyte_cdk.sources.streams.http.exceptions import BaseBackoffException, UserDefinedBackoffException
+from airbyte_protocol.models import FailureType
 
 from .utils import ProjectsResponsesAPI, read_incremental
 
@@ -63,16 +62,16 @@ from .utils import ProjectsResponsesAPI, read_incremental
 DEFAULT_BACKOFF_DELAYS = [1, 2, 4, 8, 16]
 
 
+@responses.activate
 @patch("time.sleep")
-def test_internal_server_error_retry(time_mock, requests_mock):
+def test_internal_server_error_retry(time_mock):
     args = {"authenticator": None, "repositories": ["airbytehq/airbyte"], "start_date": "start_date", "page_size_for_large_streams": 30}
     stream = CommitCommentReactions(**args)
     stream_slice = {"repository": "airbytehq/airbyte", "comment_id": "id"}
 
     time_mock.reset_mock()
-    requests_mock.get("https://api.github.com/repos/airbytehq/airbyte/comments/id/reactions", status_code=HTTPStatus.INTERNAL_SERVER_ERROR)
-    # http client raises MessageRepresentationAirbyteTracedErrors when BaseBackoffException occurs
-    with pytest.raises(MessageRepresentationAirbyteTracedErrors):
+    responses.add("GET", "https://api.github.com/repos/airbytehq/airbyte/comments/id/reactions", status=HTTPStatus.INTERNAL_SERVER_ERROR)
+    with pytest.raises(BaseBackoffException):
         list(stream.read_records(sync_mode="full_refresh", stream_slice=stream_slice))
 
     sleep_delays = [delay[0][0] for delay in time_mock.call_args_list]
@@ -133,9 +132,9 @@ def test_backoff_time(time_mock, http_status, response_headers, expected_backoff
             ResponseAction.RATE_LIMITED,
             f"Response status code: {HTTPStatus.FORBIDDEN}. Retrying...",
         ),
-        (HTTPStatus.INTERNAL_SERVER_ERROR, {}, "", ResponseAction.RETRY, "HTTP Status Code: 500. Error: Internal server error."),
-        (HTTPStatus.BAD_GATEWAY, {}, "", ResponseAction.RETRY, "HTTP Status Code: 502. Error: Bad gateway."),
-        (HTTPStatus.SERVICE_UNAVAILABLE, {}, "", ResponseAction.RETRY, "HTTP Status Code: 503. Error: Service unavailable."),
+        (HTTPStatus.INTERNAL_SERVER_ERROR, {}, "", ResponseAction.RETRY, "Internal server error."),
+        (HTTPStatus.BAD_GATEWAY, {}, "", ResponseAction.RETRY, "Bad gateway."),
+        (HTTPStatus.SERVICE_UNAVAILABLE, {}, "", ResponseAction.RETRY, "Service unavailable."),
     ],
 )
 def test_error_handler(http_status, response_headers, text, response_action, error_message):
@@ -155,102 +154,101 @@ def test_error_handler(http_status, response_headers, text, response_action, err
     assert stream.get_error_handler().interpret_response(response_mock) == expected
 
 
+@responses.activate
 @patch("time.sleep")
-def test_retry_after(time_mock, requests_mock):
+def test_retry_after(time_mock):
     first_request = True
 
-    def request_callback(request, context):
+    def request_callback(request):
         nonlocal first_request
         if first_request:
             first_request = False
-            context.status_code = HTTPStatus.FORBIDDEN
-            context.headers = {}
-            context.text = ""
-            return ""
-        context.status_code = HTTPStatus.OK
-        context.headers = {}
-        context.text = '{"login": "airbytehq"}'
-        return '{"login": "airbytehq"}'
+            return (HTTPStatus.FORBIDDEN, {"Retry-After": "60"}, "")
+        return (HTTPStatus.OK, {}, '{"login": "airbytehq"}')
 
-    requests_mock.get(
+    responses.add_callback(
+        responses.GET,
         "https://api.github.com/orgs/airbytehq",
-        text=request_callback,
+        callback=request_callback,
+        content_type="application/json",
     )
 
     stream = Organizations(organizations=["airbytehq"])
     list(read_full_refresh(stream))
-    assert requests_mock.call_count == 2
-    assert [r.url for r in requests_mock._adapter.request_history][0] == "https://api.github.com/orgs/airbytehq?per_page=100"
-    assert [r.url for r in requests_mock._adapter.request_history][1] == "https://api.github.com/orgs/airbytehq?per_page=100"
+    assert len(responses.calls) == 2
+    assert responses.calls[0].request.url == "https://api.github.com/orgs/airbytehq?per_page=100"
+    assert responses.calls[1].request.url == "https://api.github.com/orgs/airbytehq?per_page=100"
 
 
+@responses.activate
 @patch("time.sleep")
 @patch("time.time", return_value=1655804424.0)
-def test_graphql_rate_limited(time_mock, sleep_mock, requests_mock):
-    first_request = True
+def test_graphql_rate_limited(time_mock, sleep_mock):
+    response_objects = [
+        (
+            HTTPStatus.OK,
+            {"X-RateLimit-Limit": "5000", "X-RateLimit-Resource": "graphql", "X-RateLimit-Reset": "1655804724"},
+            json.dumps({"errors": [{"type": "RATE_LIMITED"}]}),
+        ),
+        (
+            HTTPStatus.OK,
+            {"X-RateLimit-Limit": "5000", "X-RateLimit-Resource": "graphql", "X-RateLimit-Reset": "1655808324"},
+            json.dumps({"data": {"repository": None}}),
+        ),
+    ]
 
-    def request_callback(request, context):
-        nonlocal first_request
-        if first_request:
-            first_request = False
-            context.status_code = HTTPStatus.OK
-            context.headers = {"X-RateLimit-Limit": "5000", "X-RateLimit-Resource": "graphql", "X-RateLimit-Reset": "1655804724"}
-            context.text = json.dumps({"errors": [{"type": "RATE_LIMITED"}]})
-
-            return context.text
-
-        context.status_code = HTTPStatus.OK
-        context.headers = {"X-RateLimit-Limit": "5000", "X-RateLimit-Resource": "graphql", "X-RateLimit-Reset": "1655808324"}
-        context.text = json.dumps({"data": {"repository": None}})
-
-        return context.text
-
-    requests_mock.post(
+    responses.add_callback(
+        responses.POST,
         "https://api.github.com/graphql",
-        text=request_callback,
+        callback=lambda r: response_objects.pop(0),
+        content_type="application/json",
     )
 
     stream = PullRequestStats(repositories=["airbytehq/airbyte"], page_size_for_large_streams=30)
     records = list(read_full_refresh(stream))
     assert records == []
-    assert requests_mock.call_count == 2
-    assert [r.url for r in requests_mock._adapter.request_history][0] == "https://api.github.com/graphql"
-    assert [r.url for r in requests_mock._adapter.request_history][1] == "https://api.github.com/graphql"
+    assert len(responses.calls) == 2
+    assert responses.calls[0].request.url == "https://api.github.com/graphql"
+    assert responses.calls[1].request.url == "https://api.github.com/graphql"
     assert sum([c[0][0] for c in sleep_mock.call_args_list]) > 300
 
 
+@responses.activate
 @patch("time.sleep")
-def test_stream_teams_404(time_mock, requests_mock):
+def test_stream_teams_404(time_mock):
     organization_args = {"organizations": ["org_name"]}
     stream = Teams(**organization_args)
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/orgs/org_name/teams",
-        status_code=requests.codes.NOT_FOUND,
+        status=requests.codes.NOT_FOUND,
         json={"message": "Not Found", "documentation_url": "https://docs.github.com/rest/reference/teams#list-teams"},
     )
 
     assert list(read_full_refresh(stream)) == []
-    assert requests_mock.call_count == 6
-    assert [r.url for r in requests_mock._adapter.request_history][0] == "https://api.github.com/orgs/org_name/teams?per_page=100"
+    assert len(responses.calls) == 6
+    assert responses.calls[0].request.url == "https://api.github.com/orgs/org_name/teams?per_page=100"
 
 
+@responses.activate
 @patch("time.sleep")
-def test_stream_teams_502(sleep_mock, requests_mock):
+def test_stream_teams_502(sleep_mock):
     organization_args = {"organizations": ["org_name"]}
     stream = Teams(**organization_args)
 
     url = "https://api.github.com/orgs/org_name/teams"
-    requests_mock.get(
+    responses.add(
+        method="GET",
         url=url,
-        status_code=requests.codes.BAD_GATEWAY,
+        status=requests.codes.BAD_GATEWAY,
         json={"message": "Server Error"},
     )
 
     assert list(read_full_refresh(stream)) == []
-    assert requests_mock.call_count == 6
+    assert len(responses.calls) == 6
     # Check whether url is the same for all response.calls
-    assert set(call.url for call in requests_mock._adapter.request_history).symmetric_difference({f"{url}?per_page=100"}) == set()
+    assert set(call.request.url for call in responses.calls).symmetric_difference({f"{url}?per_page=100"}) == set()
 
 
 def test_stream_organizations_availability_report():
@@ -259,122 +257,122 @@ def test_stream_organizations_availability_report():
     assert stream.availability_strategy is None
 
 
-def test_stream_organizations_read(requests_mock):
+@responses.activate
+def test_stream_organizations_read():
     organization_args = {"organizations": ["org1", "org2"]}
     stream = Organizations(**organization_args)
-    requests_mock.get("https://api.github.com/orgs/org1", json={"id": 1})
-    requests_mock.get("https://api.github.com/orgs/org2", json={"id": 2})
+    responses.add("GET", "https://api.github.com/orgs/org1", json={"id": 1})
+    responses.add("GET", "https://api.github.com/orgs/org2", json={"id": 2})
     records = list(read_full_refresh(stream))
     assert records == [{"id": 1}, {"id": 2}]
 
 
-def test_stream_teams_read(requests_mock):
+@responses.activate
+def test_stream_teams_read():
     organization_args = {"organizations": ["org1", "org2"]}
     stream = Teams(**organization_args)
     stream._http_client._session.cache.clear()
-    requests_mock.get("https://api.github.com/orgs/org1/teams", json=[{"id": 1}, {"id": 2}])
-    requests_mock.get("https://api.github.com/orgs/org2/teams", json=[{"id": 3}])
+    responses.add("GET", "https://api.github.com/orgs/org1/teams", json=[{"id": 1}, {"id": 2}])
+    responses.add("GET", "https://api.github.com/orgs/org2/teams", json=[{"id": 3}])
     records = list(read_full_refresh(stream))
     assert records == [{"id": 1, "organization": "org1"}, {"id": 2, "organization": "org1"}, {"id": 3, "organization": "org2"}]
-    assert requests_mock.call_count == 2
-    assert [r.url for r in requests_mock._adapter.request_history][0] == "https://api.github.com/orgs/org1/teams?per_page=100"
-    assert [r.url for r in requests_mock._adapter.request_history][1] == "https://api.github.com/orgs/org2/teams?per_page=100"
+    assert len(responses.calls) == 2
+    assert responses.calls[0].request.url == "https://api.github.com/orgs/org1/teams?per_page=100"
+    assert responses.calls[1].request.url == "https://api.github.com/orgs/org2/teams?per_page=100"
 
 
-def test_stream_users_read(requests_mock):
+@responses.activate
+def test_stream_users_read():
     organization_args = {"organizations": ["org1", "org2"]}
     stream = Users(**organization_args)
-    requests_mock.get("https://api.github.com/orgs/org1/members", json=[{"id": 1}, {"id": 2}])
-    requests_mock.get("https://api.github.com/orgs/org2/members", json=[{"id": 3}])
+    responses.add("GET", "https://api.github.com/orgs/org1/members", json=[{"id": 1}, {"id": 2}])
+    responses.add("GET", "https://api.github.com/orgs/org2/members", json=[{"id": 3}])
     records = list(read_full_refresh(stream))
     assert records == [{"id": 1, "organization": "org1"}, {"id": 2, "organization": "org1"}, {"id": 3, "organization": "org2"}]
-    assert requests_mock.call_count == 2
-    assert [r.url for r in requests_mock._adapter.request_history][0] == "https://api.github.com/orgs/org1/members?per_page=100"
-    assert [r.url for r in requests_mock._adapter.request_history][1] == "https://api.github.com/orgs/org2/members?per_page=100"
+    assert len(responses.calls) == 2
+    assert responses.calls[0].request.url == "https://api.github.com/orgs/org1/members?per_page=100"
+    assert responses.calls[1].request.url == "https://api.github.com/orgs/org2/members?per_page=100"
 
 
+@responses.activate
 @patch("time.sleep")
-def test_stream_repositories_404(time_mock, requests_mock):
+def test_stream_repositories_404(time_mock):
     organization_args = {"organizations": ["org_name"]}
     stream = Repositories(**organization_args)
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/orgs/org_name/repos",
-        status_code=requests.codes.NOT_FOUND,
+        status=requests.codes.NOT_FOUND,
         json={"message": "Not Found", "documentation_url": "https://docs.github.com/rest/reference/repos#list-organization-repositories"},
     )
 
     assert list(read_full_refresh(stream)) == []
-    assert requests_mock.call_count == 6
-    assert [r.url for r in requests_mock._adapter.request_history][
-        0
-    ] == "https://api.github.com/orgs/org_name/repos?per_page=100&sort=updated&direction=desc"
+    assert len(responses.calls) == 6
+    assert responses.calls[0].request.url == "https://api.github.com/orgs/org_name/repos?per_page=100&sort=updated&direction=desc"
 
 
+@responses.activate
 @patch("time.sleep")
-def test_stream_repositories_401(time_mock, caplog, requests_mock):
+def test_stream_repositories_401(time_mock, caplog):
     organization_args = {"organizations": ["org_name"], "access_token_type": constants.PERSONAL_ACCESS_TOKEN_TITLE}
     stream = Repositories(**organization_args)
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/orgs/org_name/repos",
-        status_code=requests.codes.UNAUTHORIZED,
+        status=requests.codes.UNAUTHORIZED,
         json={"message": "Bad credentials", "documentation_url": "https://docs.github.com/rest"},
     )
 
-    with pytest.raises(MessageRepresentationAirbyteTracedErrors):
+    with pytest.raises(HTTPError):
         assert list(read_full_refresh(stream)) == []
 
-    assert requests_mock.call_count == 6
-    assert [r.url for r in requests_mock._adapter.request_history][
-        0
-    ] == "https://api.github.com/orgs/org_name/repos?per_page=100&sort=updated&direction=desc"
+    assert len(responses.calls) == 6
+    assert responses.calls[0].request.url == "https://api.github.com/orgs/org_name/repos?per_page=100&sort=updated&direction=desc"
     assert "Personal Access Token renewal is required: Bad credentials" in caplog.messages
 
 
 @responses.activate
-def test_stream_repositories_read(requests_mock):
+def test_stream_repositories_read():
     organization_args = {"organizations": ["org1", "org2"]}
     stream = Repositories(**organization_args)
     updated_at = "2020-01-01T00:00:00Z"
-    requests_mock.get(
-        "https://api.github.com/orgs/org1/repos", json=[{"id": 1, "updated_at": updated_at}, {"id": 2, "updated_at": updated_at}]
+    responses.add(
+        "GET", "https://api.github.com/orgs/org1/repos", json=[{"id": 1, "updated_at": updated_at}, {"id": 2, "updated_at": updated_at}]
     )
-    requests_mock.get("https://api.github.com/orgs/org2/repos", json=[{"id": 3, "updated_at": updated_at}])
+    responses.add("GET", "https://api.github.com/orgs/org2/repos", json=[{"id": 3, "updated_at": updated_at}])
     records = list(read_full_refresh(stream))
     assert records == [
         {"id": 1, "organization": "org1", "updated_at": updated_at},
         {"id": 2, "organization": "org1", "updated_at": updated_at},
         {"id": 3, "organization": "org2", "updated_at": updated_at},
     ]
-    assert requests_mock.call_count == 2
-    assert [r.url for r in requests_mock._adapter.request_history][
-        0
-    ] == "https://api.github.com/orgs/org1/repos?per_page=100&sort=updated&direction=desc"
-    assert [r.url for r in requests_mock._adapter.request_history][
-        1
-    ] == "https://api.github.com/orgs/org2/repos?per_page=100&sort=updated&direction=desc"
+    assert len(responses.calls) == 2
+    assert responses.calls[0].request.url == "https://api.github.com/orgs/org1/repos?per_page=100&sort=updated&direction=desc"
+    assert responses.calls[1].request.url == "https://api.github.com/orgs/org2/repos?per_page=100&sort=updated&direction=desc"
 
 
+@responses.activate
 @patch("time.sleep")
-def test_stream_projects_disabled(time_mock, requests_mock):
+def test_stream_projects_disabled(time_mock):
     repository_args_with_start_date = {"start_date": "start_date", "page_size_for_large_streams": 30, "repositories": ["test_repo"]}
 
     stream = Projects(**repository_args_with_start_date)
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/test_repo/projects",
-        status_code=requests.codes.GONE,
+        status=requests.codes.GONE,
         json={"message": "Projects are disabled for this repository", "documentation_url": "https://docs.github.com/v3/projects"},
     )
 
     assert list(read_full_refresh(stream)) == []
-    assert requests_mock.call_count == 6
-    assert [r.url for r in requests_mock._adapter.request_history][
-        0
-    ] == "https://api.github.com/repos/test_repo/projects?per_page=100&state=all"
+    assert len(responses.calls) == 6
+    assert responses.calls[0].request.url == "https://api.github.com/repos/test_repo/projects?per_page=100&state=all"
 
 
-def test_stream_pull_requests_incremental_read(requests_mock):
+@responses.activate
+def test_stream_pull_requests_incremental_read():
     page_size = 2
     repository_args_with_start_date = {
         "repositories": ["organization/repository"],
@@ -395,24 +393,35 @@ def test_stream_pull_requests_incremental_read(requests_mock):
 
     api_url = "https://api.github.com/repos/organization/repository/pulls"
 
-    requests_mock.get(
-        f"{api_url}?per_page=2&state=all&sort=updated&direction=asc",
+    responses.add(
+        "GET",
+        api_url,
         json=data[0:2],
         headers={"Link": '<https://api.github.com/repositories/400052213/pulls?page=2>; rel="next"'},
+        match=[matchers.query_param_matcher({"per_page": str(page_size), "direction": "asc"}, strict_match=False)],
     )
-    requests_mock.get(
-        f"{api_url}?per_page=2&page=2&state=all&sort=updated&direction=asc",
+
+    responses.add(
+        "GET",
+        api_url,
         json=data[2:4],
+        match=[matchers.query_param_matcher({"per_page": str(page_size), "direction": "asc", "page": "2"}, strict_match=False)],
     )
-    requests_mock.get(
-        f"{api_url}?per_page=2&state=all&sort=updated&direction=desc",
+
+    responses.add(
+        "GET",
+        api_url,
         json=data[5:3:-1],
         headers={"Link": '<https://api.github.com/repositories/400052213/pulls?page=2>; rel="next"'},
+        match=[matchers.query_param_matcher({"per_page": str(page_size), "direction": "desc"}, strict_match=False)],
     )
-    requests_mock.get(
-        f"{api_url}?per_page=2&page=2&state=all&sort=updated&direction=desc",
+
+    responses.add(
+        "GET",
+        api_url,
         json=data[3:1:-1],
         headers={"Link": '<https://api.github.com/repositories/400052213/pulls?page=3>; rel="next"'},
+        match=[matchers.query_param_matcher({"per_page": str(page_size), "direction": "desc", "page": "2"}, strict_match=False)],
     )
 
     stream_state = {}
@@ -425,7 +434,8 @@ def test_stream_pull_requests_incremental_read(requests_mock):
     assert stream_state == {"organization/repository": {"updated_at": "2022-02-02T10:10:12Z"}}
 
 
-def test_stream_commits_incremental_read(requests_mock):
+@responses.activate
+def test_stream_commits_incremental_read():
     repository_args_with_start_date = {
         "repositories": ["organization/repository"],
         "page_size_for_large_streams": 100,
@@ -451,11 +461,13 @@ def test_stream_commits_incremental_read(requests_mock):
     branches_api_url = "https://api.github.com/repos/organization/repository/branches"
     commits_api_url = "https://api.github.com/repos/organization/repository/commits"
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         repo_api_url,
         json={"id": 1, "updated_at": "2022-02-02T10:10:02Z", "default_branch": "main", "full_name": "organization/repository"},
     )
-    requests_mock.get(
+    responses.add(
+        responses.GET,
         branches_api_url,
         json=[
             {
@@ -475,19 +487,32 @@ def test_stream_commits_incremental_read(requests_mock):
                 "protected": False,
             },
         ],
-        status_code=200,
+        status=200,
     )
-    requests_mock.get(f"{commits_api_url}?per_page=2&since=2022-02-02T10%3A10%3A03Z&sha=branch", json=commits_data[0:3])
+    responses.add(
+        "GET",
+        commits_api_url,
+        json=commits_data[0:3],
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:10:03Z", "sha": "branch", "per_page": "2"}, strict_match=False)],
+    )
 
-    requests_mock.get(
-        f"{commits_api_url}?per_page=2&since=2022-02-02T10%3A10%3A06Z&sha=branch",
+    responses.add(
+        "GET",
+        commits_api_url,
         json=commits_data[3:5],
         headers={"Link": '<https://api.github.com/repos/organization/repository/commits?page=2>; rel="next"'},
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:10:06Z", "sha": "branch", "per_page": "2"}, strict_match=False)],
     )
 
-    requests_mock.get(
-        f"{commits_api_url}?per_page=2&page=2&since=2022-02-02T10%3A10%3A06Z&sha=branch",
+    responses.add(
+        "GET",
+        commits_api_url,
         json=commits_data[5:7],
+        match=[
+            matchers.query_param_matcher(
+                {"since": "2022-02-02T10:10:06Z", "sha": "branch", "per_page": "2", "page": "2"}, strict_match=False
+            )
+        ],
     )
 
     stream_state = {}
@@ -499,7 +524,8 @@ def test_stream_commits_incremental_read(requests_mock):
     assert stream_state == {"organization/repository": {"branch": {"created_at": "2022-02-02T10:10:14Z"}}}
 
 
-def test_stream_commits_409_empty_repository(caplog, requests_mock):
+@responses.activate
+def test_stream_commits_409_empty_repository(caplog):
     """
     Adding tests for the case when the repository is empty and the API returns a 409 status code.
     We expect the specific error message in response 'Git Repository is empty.'
@@ -519,11 +545,13 @@ def test_stream_commits_409_empty_repository(caplog, requests_mock):
     branches_api_url = "https://api.github.com/repos/organization/repository/branches"
     commits_api_url = "https://api.github.com/repos/organization/repository/commits"
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         repo_api_url,
         json={"id": 1, "updated_at": "2022-02-02T10:10:02Z", "default_branch": "main", "full_name": "organization/repository"},
     )
-    requests_mock.get(
+    responses.add(
+        responses.GET,
         branches_api_url,
         json=[
             {
@@ -535,17 +563,19 @@ def test_stream_commits_409_empty_repository(caplog, requests_mock):
                 "protected": False,
             }
         ],
-        status_code=200,
+        status=200,
     )
     empty_repository_message = {
         "message": "Git Repository is empty.",
         "documentation_url": "https://docs.github.com/rest/commits/commits#list-commits",
         "status": "409",
     }
-    requests_mock.get(
-        f"{commits_api_url}?per_page=2&since=2022-02-02T10%3A10%3A03Z&sha=branch",
+    responses.add(
+        "GET",
+        commits_api_url,
         json=empty_repository_message,
-        status_code=requests.codes.CONFLICT,
+        status=requests.codes.CONFLICT,
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:10:03Z", "sha": "branch", "per_page": "2"}, strict_match=False)],
     )
 
     stream_state = {}
@@ -555,7 +585,8 @@ def test_stream_commits_409_empty_repository(caplog, requests_mock):
     assert ignore_message in caplog.messages
 
 
-def test_stream_pull_request_commits(requests_mock):
+@responses.activate
+def test_stream_pull_request_commits():
     repository_args = {
         "repositories": ["organization/repository"],
         "page_size_for_large_streams": 100,
@@ -564,7 +595,8 @@ def test_stream_pull_request_commits(requests_mock):
 
     stream = PullRequestCommits(PullRequests(**repository_args_with_start_date), **repository_args)
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/organization/repository/pulls",
         json=[
             {"id": 1, "updated_at": "2022-02-02T10:10:02Z", "number": 1},
@@ -573,12 +605,14 @@ def test_stream_pull_request_commits(requests_mock):
         ],
     )
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/organization/repository/pulls/2/commits",
         json=[{"sha": 1}, {"sha": 2}],
     )
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/organization/repository/pulls/3/commits",
         json=[{"sha": 3}, {"sha": 4}],
     )
@@ -592,7 +626,8 @@ def test_stream_pull_request_commits(requests_mock):
     ]
 
 
-def test_stream_project_columns(requests_mock):
+@responses.activate
+def test_stream_project_columns():
     repository_args_with_start_date = {
         "repositories": ["organization/repository"],
         "page_size_for_large_streams": 100,
@@ -620,7 +655,7 @@ def test_stream_project_columns(requests_mock):
         },
     ]
 
-    ProjectsResponsesAPI.register(data, requests_mock)
+    ProjectsResponsesAPI.register(data)
 
     projects_stream = Projects(**repository_args_with_start_date)
     stream = ProjectColumns(projects_stream, **repository_args_with_start_date)
@@ -664,7 +699,7 @@ def test_stream_project_columns(requests_mock):
         },
     ]
 
-    ProjectsResponsesAPI.register(data, requests_mock)
+    ProjectsResponsesAPI.register(data)
 
     projects_stream._http_client._session.cache.clear()
     stream._http_client._session.cache.clear()
@@ -683,7 +718,8 @@ def test_stream_project_columns(requests_mock):
     }
 
 
-def test_stream_project_cards(requests_mock):
+@responses.activate
+def test_stream_project_cards():
     repository_args_with_start_date = {
         "repositories": ["organization/repository"],
         "page_size_for_large_streams": 100,
@@ -733,7 +769,7 @@ def test_stream_project_cards(requests_mock):
         },
     ]
 
-    ProjectsResponsesAPI.register(data, requests_mock)
+    ProjectsResponsesAPI.register(data)
 
     stream_state = {}
 
@@ -777,7 +813,8 @@ def test_stream_project_cards(requests_mock):
     ]
 
 
-def test_stream_comments(requests_mock):
+@responses.activate
+def test_stream_comments():
     repository_args_with_start_date = {
         "repositories": ["organization/repository", "airbytehq/airbyte"],
         "page_size_for_large_streams": 2,
@@ -797,25 +834,39 @@ def test_stream_comments(requests_mock):
 
     api_url = "https://api.github.com/repos/organization/repository/issues/comments"
 
-    requests_mock.get(f"{api_url}?per_page=2&since=2022-02-02T10:10:01Z", json=data[0:2])
+    responses.add(
+        "GET",
+        api_url,
+        json=data[0:2],
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:10:01Z", "per_page": "2"})],
+    )
 
-    requests_mock.get(
-        f"{api_url}?per_page=2&since=2022-02-02T10:10:04Z",
+    responses.add(
+        "GET",
+        api_url,
         json=data[1:3],
         headers={
             "Link": '<https://api.github.com/repos/organization/repository/issues/comments?per_page=2&since=2022-02-02T10%3A10%3A04Z&page=2>; rel="next"'
         },
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:10:04Z", "per_page": "2"})],
     )
 
-    requests_mock.get(
-        f"{api_url}?per_page=2&page=2&since=2022-02-02T10:10:04Z",
+    responses.add(
+        "GET",
+        api_url,
         json=data[3:5],
         headers={
             "Link": '<https://api.github.com/repos/organization/repository/issues/comments?per_page=2&since=2022-02-02T10%3A10%3A04Z&page=3>; rel="next"'
         },
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:10:04Z", "page": "2", "per_page": "2"})],
     )
 
-    requests_mock.get(f"{api_url}?per_page=2&page=3&since=2022-02-02T10:10:04Z", json=data[5:])
+    responses.add(
+        "GET",
+        api_url,
+        json=data[5:],
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:10:04Z", "page": "3", "per_page": "2"})],
+    )
 
     data = [
         {"id": 1, "updated_at": "2022-02-02T10:11:02Z"},
@@ -828,27 +879,38 @@ def test_stream_comments(requests_mock):
 
     api_url = "https://api.github.com/repos/airbytehq/airbyte/issues/comments"
 
-    requests_mock.get(f"{api_url}?per_page=2&since=2022-02-02T10:10:01Z", json=data[0:2])
+    responses.add(
+        "GET",
+        api_url,
+        json=data[0:2],
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:10:01Z", "per_page": "2"})],
+    )
 
-    requests_mock.get(
-        f"{api_url}?per_page=2&since=2022-02-02T10:11:04Z",
+    responses.add(
+        "GET",
+        api_url,
         json=data[1:3],
         headers={
             "Link": '<https://api.github.com/repos/airbytehq/airbyte/issues/comments?per_page=2&since=2022-02-02T10%3A11%3A04Z&page=2>; rel="next"'
         },
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:11:04Z", "per_page": "2"})],
     )
 
-    requests_mock.get(
-        f"{api_url}?per_page=2&page=2&since=2022-02-02T10:11:04Z",
+    responses.add(
+        "GET",
+        api_url,
         json=data[3:5],
         headers={
             "Link": '<https://api.github.com/repos/airbytehq/airbyte/issues/comments?per_page=2&since=2022-02-02T10%3A11%3A04Z&page=3>; rel="next"'
         },
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:11:04Z", "page": "2", "per_page": "2"})],
     )
 
-    requests_mock.get(
-        f"{api_url}?per_page=2&page=3&since=2022-02-02T10:11:04Z",
+    responses.add(
+        "GET",
+        api_url,
         json=data[5:],
+        match=[matchers.query_param_matcher({"since": "2022-02-02T10:11:04Z", "page": "3", "per_page": "2"})],
     )
 
     stream_state = {}
@@ -882,7 +944,8 @@ def test_stream_comments(requests_mock):
     }
 
 
-def test_streams_read_full_refresh(requests_mock):
+@responses.activate
+def test_streams_read_full_refresh():
     repository_args = {
         "repositories": ["organization/repository"],
         "page_size_for_large_streams": 100,
@@ -912,7 +975,7 @@ def test_streams_read_full_refresh(requests_mock):
         (Deployments, "https://api.github.com/repos/organization/repository/deployments"),
     ]:
         stream = cls(**repository_args_with_start_date)
-        requests_mock.get(url, json=get_json_response(stream.cursor_field))
+        responses.add("GET", url, json=get_json_response(stream.cursor_field))
         records = list(read_full_refresh(stream))
         assert records == get_records(stream.cursor_field)[1:2]
 
@@ -923,11 +986,12 @@ def test_streams_read_full_refresh(requests_mock):
         (Branches, "https://api.github.com/repos/organization/repository/branches"),
     ]:
         stream = cls(**repository_args)
-        requests_mock.get(url, json=get_json_response(stream.cursor_field))
+        responses.add("GET", url, json=get_json_response(stream.cursor_field))
         records = list(read_full_refresh(stream))
         assert records == get_records(stream.cursor_field)
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/organization/repository/stargazers",
         json=[
             {"starred_at": "2022-02-01T00:00:00Z", "user": {"id": 1}},
@@ -940,7 +1004,8 @@ def test_streams_read_full_refresh(requests_mock):
     assert records == [{"repository": "organization/repository", "starred_at": "2022-02-02T00:00:00Z", "user": {"id": 2}, "user_id": 2}]
 
 
-def test_stream_reviews_incremental_read(requests_mock):
+@responses.activate
+def test_stream_reviews_incremental_read():
     repository_args_with_start_date = {
         "start_date": "2000-01-01T00:00:00Z",
         "page_size_for_large_streams": 30,
@@ -952,41 +1017,42 @@ def test_stream_reviews_incremental_read(requests_mock):
     f = Path(__file__).parent / "responses/graphql_reviews_responses.json"
     response_objects = json.load(open(f))
 
-    def request_callback(request, context):
-        context.status_code = 200
-        context.headers = {"Content-Type": "application/json"}
-        return json.dumps(response_objects.pop(0))
+    def request_callback(request):
+        return (HTTPStatus.OK, {}, json.dumps(response_objects.pop(0)))
 
-    requests_mock.post(
+    responses.add_callback(
+        responses.POST,
         "https://api.github.com/graphql",
-        text=request_callback,
+        callback=request_callback,
+        content_type="application/json",
     )
 
     stream_state = {}
     records = read_incremental(stream, stream_state)
     assert [r["id"] for r in records] == [1000, 1001, 1002, 1003, 1004, 1005, 1006, 1007, 1008]
     assert stream_state == {"airbytehq/airbyte": {"updated_at": "2000-01-01T00:00:01Z"}}
-    assert requests_mock.call_count == 4
+    assert len(responses.calls) == 4
 
-    requests_mock.reset_mock()
+    responses.calls.reset()
     records = read_incremental(stream, stream_state)
     assert [r["id"] for r in records] == [1000, 1007, 1009]
     assert stream_state == {"airbytehq/airbyte": {"updated_at": "2000-01-01T00:00:02Z"}}
-    assert requests_mock.call_count == 4
+    assert len(responses.calls) == 4
 
 
+@responses.activate
 @patch("time.sleep")
-def test_stream_team_members_full_refresh(time_mock, caplog, rate_limit_mock_response, requests_mock):
+def test_stream_team_members_full_refresh(time_mock, caplog, rate_limit_mock_response):
     organization_args = {"organizations": ["org1"]}
     repository_args = {"repositories": [], "page_size_for_large_streams": 100}
 
-    requests_mock.get("https://api.github.com/orgs/org1/teams", json=[{"slug": "team1"}, {"slug": "team2"}])
-    requests_mock.get("https://api.github.com/orgs/org1/teams/team1/members", json=[{"login": "login1"}, {"login": "login2"}])
-    requests_mock.get("https://api.github.com/orgs/org1/teams/team1/memberships/login1", json={"username": "login1"})
-    requests_mock.get("https://api.github.com/orgs/org1/teams/team1/memberships/login2", json={"username": "login2"})
-    requests_mock.get("https://api.github.com/orgs/org1/teams/team2/members", json=[{"login": "login2"}, {"login": "login3"}])
-    requests_mock.get("https://api.github.com/orgs/org1/teams/team2/memberships/login2", json={"username": "login2"})
-    requests_mock.get("https://api.github.com/orgs/org1/teams/team2/memberships/login3", status_code=requests.codes.NOT_FOUND)
+    responses.add("GET", "https://api.github.com/orgs/org1/teams", json=[{"slug": "team1"}, {"slug": "team2"}])
+    responses.add("GET", "https://api.github.com/orgs/org1/teams/team1/members", json=[{"login": "login1"}, {"login": "login2"}])
+    responses.add("GET", "https://api.github.com/orgs/org1/teams/team1/memberships/login1", json={"username": "login1"})
+    responses.add("GET", "https://api.github.com/orgs/org1/teams/team1/memberships/login2", json={"username": "login2"})
+    responses.add("GET", "https://api.github.com/orgs/org1/teams/team2/members", json=[{"login": "login2"}, {"login": "login3"}])
+    responses.add("GET", "https://api.github.com/orgs/org1/teams/team2/memberships/login2", json={"username": "login2"})
+    responses.add("GET", "https://api.github.com/orgs/org1/teams/team2/memberships/login3", status=requests.codes.NOT_FOUND)
 
     teams_stream = Teams(**organization_args)
     stream = TeamMembers(parent=teams_stream, **repository_args)
@@ -1012,12 +1078,14 @@ def test_stream_team_members_full_refresh(time_mock, caplog, rate_limit_mock_res
     assert expected_message in caplog.messages
 
 
-def test_stream_commit_comment_reactions_incremental_read(requests_mock):
+@responses.activate
+def test_stream_commit_comment_reactions_incremental_read():
     repository_args = {"repositories": ["airbytehq/integration-test"], "page_size_for_large_streams": 100}
     stream = CommitCommentReactions(**repository_args)
     stream._parent_stream._http_client._session.cache.clear()
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/airbytehq/integration-test/comments",
         json=[
             {"id": 55538825, "updated_at": "2021-01-01T15:00:00Z"},
@@ -1025,7 +1093,8 @@ def test_stream_commit_comment_reactions_incremental_read(requests_mock):
         ],
     )
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/airbytehq/integration-test/comments/55538825/reactions",
         json=[
             {"id": 154935429, "created_at": "2022-01-01T15:00:00Z"},
@@ -1033,7 +1102,8 @@ def test_stream_commit_comment_reactions_incremental_read(requests_mock):
         ],
     )
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/airbytehq/integration-test/comments/55538826/reactions",
         json=[{"id": 154935431, "created_at": "2022-01-01T17:00:00Z"}],
     )
@@ -1054,7 +1124,8 @@ def test_stream_commit_comment_reactions_incremental_read(requests_mock):
         {"id": 154935431, "comment_id": 55538826, "created_at": "2022-01-01T17:00:00Z", "repository": "airbytehq/integration-test"},
     ]
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/airbytehq/integration-test/comments",
         json=[
             {"id": 55538825, "updated_at": "2021-01-01T15:00:00Z"},
@@ -1063,7 +1134,8 @@ def test_stream_commit_comment_reactions_incremental_read(requests_mock):
         ],
     )
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/airbytehq/integration-test/comments/55538826/reactions",
         json=[
             {"id": 154935431, "created_at": "2022-01-01T17:00:00Z"},
@@ -1071,7 +1143,8 @@ def test_stream_commit_comment_reactions_incremental_read(requests_mock):
         ],
     )
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/airbytehq/integration-test/comments/55538827/reactions",
         json=[{"id": 154935433, "created_at": "2022-02-01T17:00:00Z"}],
     )
@@ -1085,7 +1158,8 @@ def test_stream_commit_comment_reactions_incremental_read(requests_mock):
     ]
 
 
-def test_stream_workflow_runs_read_incremental(monkeypatch, requests_mock):
+@responses.activate
+def test_stream_workflow_runs_read_incremental(monkeypatch):
     repository_args_with_start_date = {
         "repositories": ["org/repos"],
         "page_size_for_large_streams": 30,
@@ -1102,27 +1176,35 @@ def test_stream_workflow_runs_read_incremental(monkeypatch, requests_mock):
         {"id": 1, "created_at": "2022-01-02T00:00:00Z", "updated_at": "2022-01-02T00:00:00Z", "repository": {"full_name": "org/repos"}},
     ]
 
-    requests_mock.get(
-        "https://api.github.com/repos/org/repos/actions/runs?per_page=1",
+    responses.add(
+        "GET",
+        "https://api.github.com/repos/org/repos/actions/runs",
         json={"total_count": len(data), "workflow_runs": data[0:1]},
         headers={"Link": '<https://api.github.com/repositories/283046497/actions/runs?per_page=1&page=2>; rel="next"'},
+        match=[matchers.query_param_matcher({"per_page": "1"}, strict_match=True)],
     )
-    #
-    requests_mock.get(
-        "https://api.github.com/repos/org/repos/actions/runs?per_page=1&page=2",
+
+    responses.add(
+        "GET",
+        "https://api.github.com/repos/org/repos/actions/runs",
         json={"total_count": len(data), "workflow_runs": data[1:2]},
         headers={"Link": '<https://api.github.com/repositories/283046497/actions/runs?per_page=1&page=3>; rel="next"'},
+        match=[matchers.query_param_matcher({"per_page": "1", "page": "2"}, strict_match=True)],
     )
 
-    requests_mock.get(
-        "https://api.github.com/repos/org/repos/actions/runs?per_page=1&page=3",
+    responses.add(
+        "GET",
+        "https://api.github.com/repos/org/repos/actions/runs",
         json={"total_count": len(data), "workflow_runs": data[2:3]},
         headers={"Link": '<https://api.github.com/repositories/283046497/actions/runs?per_page=1&page=4>; rel="next"'},
+        match=[matchers.query_param_matcher({"per_page": "1", "page": "3"}, strict_match=True)],
     )
 
-    requests_mock.get(
-        "https://api.github.com/repos/org/repos/actions/runs?per_page=1&page=4",
+    responses.add(
+        "GET",
+        "https://api.github.com/repos/org/repos/actions/runs",
         json={"total_count": len(data), "workflow_runs": data[3:4]},
+        match=[matchers.query_param_matcher({"per_page": "1", "page": "4"}, strict_match=True)],
     )
 
     state = {}
@@ -1136,7 +1218,7 @@ def test_stream_workflow_runs_read_incremental(monkeypatch, requests_mock):
         {"id": 1, "repository": {"full_name": "org/repos"}, "created_at": "2022-01-02T00:00:00Z", "updated_at": "2022-01-02T00:00:00Z"},
     ]
 
-    assert requests_mock.call_count == 4
+    assert len(responses.calls) == 4
 
     data.insert(
         0,
@@ -1150,31 +1232,39 @@ def test_stream_workflow_runs_read_incremental(monkeypatch, requests_mock):
 
     data[2]["updated_at"] = "2022-02-08T00:00:00Z"
 
-    requests_mock.get(
-        "https://api.github.com/repos/org/repos/actions/runs?per_page=1",
+    responses.add(
+        "GET",
+        "https://api.github.com/repos/org/repos/actions/runs",
         json={"total_count": len(data), "workflow_runs": data[0:1]},
         headers={"Link": '<https://api.github.com/repositories/283046497/actions/runs?per_page=1&page=2>; rel="next"'},
+        match=[matchers.query_param_matcher({"per_page": "1"}, strict_match=True)],
     )
 
-    requests_mock.get(
-        "https://api.github.com/repos/org/repos/actions/runs?per_page=1&page=2",
+    responses.add(
+        "GET",
+        "https://api.github.com/repos/org/repos/actions/runs",
         json={"total_count": len(data), "workflow_runs": data[1:2]},
         headers={"Link": '<https://api.github.com/repositories/283046497/actions/runs?per_page=1&page=3>; rel="next"'},
+        match=[matchers.query_param_matcher({"per_page": "1", "page": "2"}, strict_match=True)],
     )
 
-    requests_mock.get(
-        "https://api.github.com/repos/org/repos/actions/runs?per_page=1&page=3",
+    responses.add(
+        "GET",
+        "https://api.github.com/repos/org/repos/actions/runs",
         json={"total_count": len(data), "workflow_runs": data[2:3]},
         headers={"Link": '<https://api.github.com/repositories/283046497/actions/runs?per_page=1&page=4>; rel="next"'},
+        match=[matchers.query_param_matcher({"per_page": "1", "page": "3"}, strict_match=True)],
     )
 
-    requests_mock.get(
-        "https://api.github.com/repos/org/repos/actions/runs?per_page=1&page=4",
+    responses.add(
+        "GET",
+        "https://api.github.com/repos/org/repos/actions/runs",
         json={"total_count": len(data), "workflow_runs": data[3:4]},
         headers={"Link": '<https://api.github.com/repositories/283046497/actions/runs?per_page=1&page=5>; rel="next"'},
+        match=[matchers.query_param_matcher({"per_page": "1", "page": "4"}, strict_match=True)],
     )
 
-    requests_mock.reset_mock()
+    responses.calls.reset()
     records = read_incremental(stream, state)
 
     assert state == {"org/repos": {"updated_at": "2022-02-08T00:00:00Z"}}
@@ -1183,10 +1273,11 @@ def test_stream_workflow_runs_read_incremental(monkeypatch, requests_mock):
         {"id": 3, "repository": {"full_name": "org/repos"}, "created_at": "2022-01-15T00:00:00Z", "updated_at": "2022-02-08T00:00:00Z"},
     ]
 
-    assert requests_mock.call_count == 4
+    assert len(responses.calls) == 4
 
 
-def test_stream_workflow_jobs_read(requests_mock):
+@responses.activate
+def test_stream_workflow_jobs_read():
     repository_args = {
         "repositories": ["org/repo"],
         "page_size_for_large_streams": 100,
@@ -1222,12 +1313,13 @@ def test_stream_workflow_jobs_read(requests_mock):
         {"id": 3, "completed_at": "2022-09-02T09:08:00Z", "run_id": 2},
     ]
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/org/repo/actions/runs",
         json={"total_count": len(workflow_runs), "workflow_runs": workflow_runs},
     )
-    requests_mock.get("https://api.github.com/repos/org/repo/actions/runs/1/jobs", json={"jobs": workflow_jobs_1})
-    requests_mock.get("https://api.github.com/repos/org/repo/actions/runs/2/jobs", json={"jobs": workflow_jobs_2})
+    responses.add("GET", "https://api.github.com/repos/org/repo/actions/runs/1/jobs", json={"jobs": workflow_jobs_1})
+    responses.add("GET", "https://api.github.com/repos/org/repo/actions/runs/2/jobs", json={"jobs": workflow_jobs_2})
 
     state = {}
     records = read_incremental(stream, state)
@@ -1239,7 +1331,7 @@ def test_stream_workflow_jobs_read(requests_mock):
         {"completed_at": "2022-09-02T09:08:00Z", "id": 3, "repository": "org/repo", "run_id": 2},
     ]
 
-    assert requests_mock.call_count == 3
+    assert len(responses.calls) == 3
 
     workflow_jobs_1[2]["completed_at"] = "2022-09-02T09:12:00Z"
     workflow_runs[0]["updated_at"] = "2022-09-02T09:12:01Z"
@@ -1256,15 +1348,16 @@ def test_stream_workflow_jobs_read(requests_mock):
         {"id": 7, "completed_at": None, "run_id": 3},
     ]
 
-    requests_mock.get(
+    responses.add(
+        "GET",
         "https://api.github.com/repos/org/repo/actions/runs",
         json={"total_count": len(workflow_runs), "workflow_runs": workflow_runs},
     )
-    requests_mock.get("https://api.github.com/repos/org/repo/actions/runs/1/jobs", json={"jobs": workflow_jobs_1})
-    requests_mock.get("https://api.github.com/repos/org/repo/actions/runs/2/jobs", json={"jobs": workflow_jobs_2})
-    requests_mock.get("https://api.github.com/repos/org/repo/actions/runs/3/jobs", json={"jobs": workflow_jobs_3})
+    responses.add("GET", "https://api.github.com/repos/org/repo/actions/runs/1/jobs", json={"jobs": workflow_jobs_1})
+    responses.add("GET", "https://api.github.com/repos/org/repo/actions/runs/2/jobs", json={"jobs": workflow_jobs_2})
+    responses.add("GET", "https://api.github.com/repos/org/repo/actions/runs/3/jobs", json={"jobs": workflow_jobs_3})
 
-    requests_mock.reset_mock()
+    responses.calls.reset()
     records = read_incremental(stream, state)
 
     assert state == {"org/repo": {"completed_at": "2022-09-02T09:15:00Z"}}
@@ -1283,7 +1376,8 @@ def test_stream_workflow_jobs_read(requests_mock):
     ]
 
 
-def test_stream_pull_request_comment_reactions_read(requests_mock):
+@responses.activate
+def test_stream_pull_request_comment_reactions_read():
     repository_args_with_start_date = {
         "start_date": "2022-01-01T00:00:00Z",
         "page_size_for_large_streams": 2,
@@ -1295,14 +1389,14 @@ def test_stream_pull_request_comment_reactions_read(requests_mock):
     f = Path(__file__).parent / "responses/pull_request_comment_reactions.json"
     response_objects = json.load(open(f))
 
-    def request_callback(request, context):
-        context.status_code = 200
-        context.headers = {"Content-Type": "application/json"}
-        return json.dumps(response_objects.pop(0))
+    def request_callback(request):
+        return (HTTPStatus.OK, {}, json.dumps(response_objects.pop(0)))
 
-    requests_mock.post(
+    responses.add_callback(
+        responses.POST,
         "https://api.github.com/graphql",
-        text=request_callback,
+        callback=request_callback,
+        content_type="application/json",
     )
 
     stream_state = {}
@@ -1331,24 +1425,28 @@ def test_stream_pull_request_comment_reactions_read(requests_mock):
     assert stream_state == {"airbytehq/airbyte": {"created_at": "2022-01-02T00:00:01Z"}}
 
 
+@responses.activate
 @patch("time.sleep")
-def test_stream_projects_v2_graphql_retry(time_mock, rate_limit_mock_response, requests_mock):
+def test_stream_projects_v2_graphql_retry(time_mock, rate_limit_mock_response):
     repository_args_with_start_date = {
         "start_date": "2022-01-01T00:00:00Z",
         "page_size_for_large_streams": 20,
         "repositories": ["airbytehq/airbyte"],
     }
     stream = ProjectsV2(**repository_args_with_start_date)
-    resp = requests_mock.post("https://api.github.com/graphql", json={"errors": "not found"}, status_code=200, headers={"Retry-After": "5"})
+    resp = responses.add(
+        responses.POST, "https://api.github.com/graphql", json={"errors": "not found"}, status=200, headers={"Retry-After": "5"}
+    )
 
     backoff_strategy = GithubStreamABCBackoffStrategy(stream)
 
-    with patch.object(backoff_strategy, "backoff_time", return_value=0.01), pytest.raises(MessageRepresentationAirbyteTracedErrors):
+    with patch.object(backoff_strategy, "backoff_time", return_value=0.01), pytest.raises(UserDefinedBackoffException):
         read_incremental(stream, stream_state={})
-    assert requests_mock.call_count == stream.max_retries + 1
+    assert resp.call_count == stream.max_retries + 1
 
 
-def test_stream_projects_v2_graphql_query(requests_mock):
+@responses.activate
+def test_stream_projects_v2_graphql_query():
     repository_args_with_start_date = {
         "start_date": "2022-01-01T00:00:00Z",
         "page_size_for_large_streams": 20,
@@ -1356,7 +1454,8 @@ def test_stream_projects_v2_graphql_query(requests_mock):
     }
     stream = ProjectsV2(**repository_args_with_start_date)
     query = stream.request_body_json(stream_state={}, stream_slice={"repository": "airbytehq/airbyte"})
-    requests_mock.post(
+    responses.add(
+        responses.POST,
         "https://api.github.com/graphql",
         json=json.load(open(Path(__file__).parent / "responses/projects_v2_response.json")),
     )
@@ -1369,25 +1468,28 @@ def test_stream_projects_v2_graphql_query(requests_mock):
     assert records[0].get("repository")
 
 
-def test_stream_contributor_activity_parse_empty_response(caplog, requests_mock):
+@responses.activate
+def test_stream_contributor_activity_parse_empty_response(caplog):
     repository_args = {
         "page_size_for_large_streams": 20,
         "repositories": ["airbytehq/airbyte"],
     }
     stream = ContributorActivity(**repository_args)
-    resp = requests_mock.get(
+    resp = responses.add(
+        responses.GET,
         "https://api.github.com/repos/airbytehq/airbyte/stats/contributors",
         body="",
-        status_code=204,
+        status=204,
     )
     records = list(read_full_refresh(stream))
     expected_message = "Empty response received for contributor_activity stats in repository airbytehq/airbyte"
-    assert requests_mock.call_count == 1
+    assert resp.call_count == 1
     assert records == []
     assert expected_message in caplog.messages
 
 
-def test_stream_contributor_activity_parse_empty_author(caplog, requests_mock):
+@responses.activate
+def test_stream_contributor_activity_parse_empty_author(caplog):
     repository_args = {
         "page_size_for_large_streams": 20,
         "repositories": ["airbytehq/airbyte"],
@@ -1402,10 +1504,11 @@ def test_stream_contributor_activity_parse_empty_author(caplog, requests_mock):
         }
     ]
     response_body = json.dumps(contributions_without_author)
-    requests_mock.get(
+    responses.add(
+        responses.GET,
         "https://api.github.com/repos/airbytehq/airbyte/stats/contributors",
-        text=response_body,
-        status_code=200,
+        body=response_body,
+        status=200,
     )
     records = list(read_full_refresh(stream))
     # expected record should not contain author field as it is None
@@ -1413,30 +1516,49 @@ def test_stream_contributor_activity_parse_empty_author(caplog, requests_mock):
     assert records == contributions_without_author
 
 
-def test_stream_contributor_activity_accepted_response(caplog, rate_limit_mock_response, requests_mock):
-    requests_mock.get(
+@responses.activate
+def test_stream_contributor_activity_accepted_response(caplog, rate_limit_mock_response):
+    responses.add(
+        responses.GET,
         "https://api.github.com/repos/airbytehq/test_airbyte?per_page=100",
         json={"full_name": "airbytehq/test_airbyte"},
-        status_code=200,
+        status=200,
     )
-    requests_mock.get(
+    responses.add(
+        responses.GET,
         "https://api.github.com/repos/airbytehq/test_airbyte?per_page=100",
         json={"full_name": "airbytehq/test_airbyte", "default_branch": "default_branch"},
-        status_code=200,
+        status=200,
     )
-    requests_mock.get(
+    responses.add(
+        responses.GET,
         "https://api.github.com/repos/airbytehq/test_airbyte/branches?per_page=100",
         json={},
-        status_code=200,
+        status=200,
     )
-    resp = requests_mock.get(
+    resp = responses.add(
+        responses.GET,
         "https://api.github.com/repos/airbytehq/test_airbyte/stats/contributors?per_page=100",
         body="",
-        status_code=202,
+        status=202,
     )
 
     source = SourceGithub()
-    catalog = CatalogBuilder().with_stream(name="contributor_activity", sync_mode=SyncMode.full_refresh).build()
+    configured_catalog = {
+        "streams": [
+            {
+                "stream": {
+                    "name": "contributor_activity",
+                    "json_schema": {},
+                    "supported_sync_modes": ["full_refresh"],
+                    "source_defined_primary_key": [["id"]],
+                },
+                "sync_mode": "full_refresh",
+                "destination_sync_mode": "overwrite",
+            }
+        ]
+    }
+    catalog = ConfiguredAirbyteCatalog.parse_obj(configured_catalog)
     config = {"access_token": "test_token", "repository": "airbytehq/test_airbyte"}
     logger_mock = MagicMock()
 
@@ -1447,13 +1569,15 @@ def test_stream_contributor_activity_accepted_response(caplog, rate_limit_mock_r
     assert resp.call_count == 6
 
 
-def test_stream_contributor_activity_parse_response(requests_mock):
+@responses.activate
+def test_stream_contributor_activity_parse_response():
     repository_args = {
         "page_size_for_large_streams": 20,
         "repositories": ["airbytehq/airbyte"],
     }
     stream = ContributorActivity(**repository_args)
-    requests_mock.get(
+    responses.add(
+        responses.GET,
         "https://api.github.com/repos/airbytehq/airbyte/stats/contributors",
         json=json.load(open(Path(__file__).parent / "responses/contributor_activity_response.json")),
     )
@@ -1461,14 +1585,15 @@ def test_stream_contributor_activity_parse_response(requests_mock):
     assert len(records) == 1
 
 
-def test_issues_timeline_events(requests_mock):
+@responses.activate
+def test_issues_timeline_events():
     repository_args = {
         "repositories": ["airbytehq/airbyte"],
         "page_size_for_large_streams": 20,
     }
     response_file = Path(__file__).parent / "responses/issue_timeline_events.json"
     response_json = json.load(open(response_file))
-    requests_mock.get("https://api.github.com/repos/airbytehq/airbyte/issues/1/timeline?per_page=100", json=response_json)
+    responses.add(responses.GET, "https://api.github.com/repos/airbytehq/airbyte/issues/1/timeline?per_page=100", json=response_json)
     expected_file = Path(__file__).parent / "responses/issue_timeline_events_response.json"
     expected_records = json.load(open(expected_file))
 
@@ -1477,14 +1602,16 @@ def test_issues_timeline_events(requests_mock):
     assert expected_records == records
 
 
-def test_pull_request_stats(requests_mock):
+@responses.activate
+def test_pull_request_stats():
     repository_args = {
         "page_size_for_large_streams": 10,
         "repositories": ["airbytehq/airbyte"],
     }
     stream = PullRequestStats(**repository_args)
     query = stream.request_body_json(stream_state={}, stream_slice={"repository": "airbytehq/airbyte"})
-    requests_mock.post(
+    responses.add(
+        responses.POST,
         "https://api.github.com/graphql",
         json=json.load(open(Path(__file__).parent / "responses/pull_request_stats_response.json")),
     )

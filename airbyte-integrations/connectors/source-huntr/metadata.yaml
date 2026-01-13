@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-huntr
   githubIssueLabel: source-huntr
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Huntr
   releaseDate: 2025-01-24
   releaseStage: alpha
@@ -33,7 +33,3 @@ data:
   ab_internal:
     ql: 100
     sl: 100
-  externalDocumentationUrls:
-    - title: Huntr API documentation
-      url: https://docs.huntr.co/
-      type: api_reference
