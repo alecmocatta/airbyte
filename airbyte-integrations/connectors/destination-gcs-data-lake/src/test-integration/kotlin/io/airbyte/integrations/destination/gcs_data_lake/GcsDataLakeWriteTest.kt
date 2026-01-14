@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+ * Copyright (c) 2025 Airbyte, Inc., all rights reserved.
  */
 
 package io.airbyte.integrations.destination.gcs_data_lake
@@ -78,8 +78,7 @@ class BigLakeWriteTest :
                 generationId = 0,
                 minimumGenerationId = 0,
                 syncId = 42,
-                namespaceMapper = NamespaceMapper(),
-                tableSchema = emptyTableSchema
+                namespaceMapper = NamespaceMapper()
             )
         // Glue downcases stream IDs, and also coerces to alphanumeric+underscore.
         // So these two streams will collide.
@@ -122,8 +121,7 @@ class BigLakeWriteTest :
                 generationId = 0,
                 minimumGenerationId = 0,
                 syncId,
-                namespaceMapper = NamespaceMapper(),
-                tableSchema = emptyTableSchema
+                namespaceMapper = NamespaceMapper()
             )
         val firstStream =
             makeStream(
