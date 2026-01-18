@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+ * Copyright (c) 2023 Airbyte, Inc., all rights reserved.
  */
 
 package io.airbyte.integrations.destination.yellowbrick;
@@ -111,7 +111,7 @@ public class YellowbrickDestination extends AbstractJdbcDestination<YellowbrickS
   }
 
   @Override
-  protected JdbcSqlGenerator getSqlGenerator(final JsonNode config) {
+  protected JdbcSqlGenerator getSqlGenerator() {
     return new YellowbrickSqlGenerator(new YellowbrickSQLNameTransformer());
   }
 
