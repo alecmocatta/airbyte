@@ -21,7 +21,7 @@ data:
   dockerRepository: airbyte/source-pingdom
   githubIssueLabel: source-pingdom
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: Pingdom
   releaseDate: 2024-12-03
   releaseStage: alpha
@@ -33,7 +33,3 @@ data:
   ab_internal:
     ql: 100
     sl: 100
-  externalDocumentationUrls:
-    - title: Pingdom API documentation
-      url: https://docs.pingdom.com/api/
-      type: api_reference
