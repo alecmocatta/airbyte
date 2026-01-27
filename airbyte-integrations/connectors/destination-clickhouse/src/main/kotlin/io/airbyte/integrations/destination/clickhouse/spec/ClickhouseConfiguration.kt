@@ -1,12 +1,11 @@
 /*
- * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+ * Copyright (c) 2025 Airbyte, Inc., all rights reserved.
  */
 
 package io.airbyte.integrations.destination.clickhouse.spec
 
 import io.airbyte.cdk.load.command.DestinationConfiguration
 import io.airbyte.cdk.load.command.DestinationConfigurationFactory
-import io.airbyte.cdk.ssh.SshNoTunnelMethod
 import io.airbyte.cdk.ssh.SshTunnelMethodConfiguration
 import jakarta.inject.Singleton
 
@@ -18,16 +17,13 @@ data class ClickhouseConfiguration(
     val username: String,
     val password: String,
     val enableJson: Boolean,
-    val tunnelConfig: SshTunnelMethodConfiguration,
-    val recordWindowSize: Long?,
+    val tunnelConfig: SshTunnelMethodConfiguration?,
 ) : DestinationConfiguration() {
     val endpoint = "$protocol://$hostname:$port"
     val resolvedDatabase = database.ifEmpty { Defaults.DATABASE_NAME }
-    val resolvedRecordWindowSize = recordWindowSize ?: Defaults.RECORDS_PER_AGGREGATE
 
     object Defaults {
         const val DATABASE_NAME = "default"
-        const val RECORDS_PER_AGGREGATE = 100_000L
     }
 }
 
@@ -44,15 +40,14 @@ class ClickhouseConfigurationFactory :
             }
 
         return ClickhouseConfiguration(
-            hostname = pojo.hostname,
-            port = pojo.port,
-            protocol = protocol,
-            database = pojo.database,
-            username = pojo.username,
-            password = pojo.password,
-            enableJson = pojo.enableJson ?: false,
-            tunnelConfig = pojo.getTunnelMethodValue() ?: SshNoTunnelMethod,
-            recordWindowSize = pojo.recordWindowSize,
+            pojo.hostname,
+            pojo.port,
+            protocol,
+            pojo.database,
+            pojo.username,
+            pojo.password,
+            pojo.enableJson ?: false,
+            pojo.getTunnelMethodValue(),
         )
     }
 
@@ -75,8 +70,7 @@ class ClickhouseConfigurationFactory :
             username = overrides.getOrDefault("username", spec.username),
             enableJson =
                 overrides.getOrDefault("enable_json", spec.enableJson.toString()).toBoolean(),
-            tunnelConfig = spec.getTunnelMethodValue() ?: SshNoTunnelMethod,
-            recordWindowSize = spec.recordWindowSize,
+            tunnelConfig = spec.getTunnelMethodValue(),
         )
     }
 }

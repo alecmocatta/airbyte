@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+ * Copyright (c) 2023 Airbyte, Inc., all rights reserved.
  */
 
 package io.airbyte.integrations.source.postgres;
@@ -111,15 +111,6 @@ public enum PostgresType implements SQLType {
    */
   public Integer getVendorTypeNumber() {
     return type;
-  }
-
-  /**
-   * Returns true if the PostgresType is an array type, false otherwise.
-   *
-   * @return true if the PostgresType is an array type, false otherwise.
-   */
-  public boolean isArrayType() {
-    return type == Types.ARRAY;
   }
 
   /**

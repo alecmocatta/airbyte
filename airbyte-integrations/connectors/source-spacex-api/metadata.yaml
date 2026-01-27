@@ -14,7 +14,7 @@ data:
   dockerRepository: airbyte/source-spacex-api
   githubIssueLabel: source-spacex-api
   icon: spacex.svg
-  license: ELv2
+  license: MIT
   name: SpaceX API
   remoteRegistries:
     pypi:
@@ -47,8 +47,4 @@ data:
           secretStore:
             type: GSM
             alias: airbyte-connector-testing-secret-store
-  externalDocumentationUrls:
-    - title: SpaceX API documentation
-      url: https://github.com/r-spacex/SpaceX-API/tree/master/docs
-      type: api_reference
 metadataSpecVersion: "1.0"
