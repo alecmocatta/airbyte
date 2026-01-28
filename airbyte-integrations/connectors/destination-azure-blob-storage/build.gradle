@@ -7,8 +7,8 @@ plugins {
 
 airbyteBulkConnector {
     core = 'load'
-    toolkits = ['legacy-task-load-object-storage', 'legacy-task-load-azure-blob-storage']
-    useLegacyTaskLoader = true
+    toolkits = ['load-object-storage', 'load-azure-blob-storage']
+    cdk = '0.428'
 }
 
 application {
@@ -52,5 +52,4 @@ configurations.all {
 
 dependencies {
     integrationTestImplementation 'org.testcontainers:azure:1.20.6'
-    integrationTestImplementation 'io.mockk:mockk:1.13.12'
 }
