@@ -13,15 +13,15 @@ data:
       enabled: false
       packageName: airbyte-source-dbt
   connectorBuildOptions:
-    baseImage: docker.io/airbyte/source-declarative-manifest:7.6.3@sha256:826a053bc43678a94e307e32882ae776ecb847cf7b75031fe10dcdc664995dfb
+    baseImage: docker.io/airbyte/source-declarative-manifest:6.59.2@sha256:89dcb86ee03b8d951b8a2a80a64d2c84a369dacef29346ec6a5f64c9fb7132f8
   connectorSubtype: api
   connectorType: source
   definitionId: 6eaa4fc5-cf11-413d-a0d6-0023402f71f6
-  dockerImageTag: 0.0.34
+  dockerImageTag: 0.0.26
   dockerRepository: airbyte/source-dbt
   githubIssueLabel: source-dbt
   icon: icon.svg
-  license: ELv2
+  license: MIT
   name: DBT
   releaseDate: 2024-08-22
   releaseStage: alpha
@@ -33,13 +33,3 @@ data:
   ab_internal:
     ql: 100
     sl: 100
-  externalDocumentationUrls:
-    - title: dbt Cloud API reference
-      url: https://docs.getdbt.com/dbt-cloud/api-v2
-      type: api_reference
-    - title: dbt Cloud authentication
-      url: https://docs.getdbt.com/dbt-cloud/api-v2#section/Authentication
-      type: authentication_guide
-    - title: dbt Cloud Status
-      url: https://status.getdbt.com/
-      type: status_page

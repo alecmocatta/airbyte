@@ -1,18 +1,16 @@
 /*
- * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+ * Copyright (c) 2024 Airbyte, Inc., all rights reserved.
  */
 
 plugins {
     id("application")
     id("airbyte-bulk-connector")
-    id("io.airbyte.gradle.docker")
-    id("airbyte-connector-docker-convention")
 }
 
 airbyteBulkConnector {
     core = "load"
-    toolkits = listOf("load-csv", "legacy-task-load-dlq", "load-http", "legacy-task-load-low-code")
-    useLegacyTaskLoader = true
+    toolkits = listOf("load-csv", "load-dlq", "load-http", "load-low-code")
+    cdk = "local"
 }
 
 application {
@@ -58,4 +56,8 @@ dependencies {
     testImplementation("org.junit.jupiter:junit-jupiter-api:$junitVersion")
     testImplementation("org.junit.jupiter:junit-jupiter-params:$junitVersion")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:$junitVersion")
+}
+
+tasks.named<Test>("test") {
+    systemProperties(mapOf("mockk.junit.extension.keepmocks" to "true", "mockk.junit.extension.requireParallelTesting" to "true"))
 }
