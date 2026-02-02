@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+ * Copyright (c) 2023 Airbyte, Inc., all rights reserved.
  */
 
 package io.airbyte.integrations.destination.yellowbrick;
@@ -14,10 +14,6 @@ public class YellowbrickInsertDestinationAcceptanceTest extends YellowbrickDesti
 
   public JsonNode getStaticConfig() throws IOException {
     return Jsons.deserialize(Files.readString(Path.of("secrets/config.json")));
-  }
-
-  public void testIncrementalDedupeSync() throws Exception {
-    super.testIncrementalDedupeSync();
   }
 
 }

@@ -1,4 +1,4 @@
-/* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
+/* Copyright (c) 2024 Airbyte, Inc., all rights reserved. */
 package io.airbyte.integrations.source.datagen
 
 import com.fasterxml.jackson.annotation.JsonGetter
@@ -32,9 +32,9 @@ class DataGenSourceConfigurationSpecification : ConfigurationSpecification() {
     }
 
     @JsonGetter("flavor")
-    @JsonSchemaTitle("Data Generation Type")
+    @JsonSchemaTitle("Data Generation Flavors")
     @JsonSchemaDescription("Different patterns for generating data")
-    @JsonSchemaInject(json = """{"default":"increment","display_type":"radio"}""")
+    @JsonSchemaInject(json = """{"default":"incremental","display_type":"radio"}""")
     fun getFlavor(): FlavorSpec = flavorJson ?: flavorInternal
 
     @JsonProperty("concurrency")
@@ -55,8 +55,7 @@ class DataGenSourceConfigurationSpecification : ConfigurationSpecification() {
 
 @JsonTypeInfo(use = JsonTypeInfo.Id.NAME, property = "data_type")
 @JsonSubTypes(
-    JsonSubTypes.Type(value = Incremental::class, name = "increment"),
-    JsonSubTypes.Type(value = Types::class, name = "types"),
+    JsonSubTypes.Type(value = Incremental::class, name = "incremental"),
 )
 @JsonSchemaTitle("Data Type")
 @JsonSchemaDescription("Configures what kind of data is generated for the source.")
@@ -67,9 +66,3 @@ sealed interface FlavorSpec
     "Generates incrementally increasing numerical data for the source.",
 )
 data object Incremental : FlavorSpec
-
-@JsonSchemaTitle("All Types")
-@JsonSchemaDescription(
-    "Generates one column of each Airbyte data type.",
-)
-data object Types : FlavorSpec
